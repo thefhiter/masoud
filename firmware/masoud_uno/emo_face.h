@@ -14,7 +14,11 @@
 #pragma once
 #include <stdint.h>
 #include <math.h>
+#if defined(ARDUINO_ARCH_ESP32)
+#include <pgmspace.h>
+#else
 #include <avr/pgmspace.h>   // on the PC: tools/shim
+#endif
 
 namespace emo {
 

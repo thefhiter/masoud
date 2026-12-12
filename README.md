@@ -9,7 +9,8 @@ in the cloud, or none at all. He speaks English, French and Arabic. *Kol nhar, m
 | Folder | What's in it |
 |---|---|
 | [`brand/`](brand/) | Logo files as plain SVG paths, and [`launch-book.html`](brand/launch-book.html), the cinematic brand and launch book (open it in a browser): a live 3D Masoud whose eyes follow your pointer, name, logo rules, colors, type, Derja voice, first-run setup, parts, pricing, 90-day plan. |
-| [`firmware/masoud_uno/`](firmware/masoud_uno/) | The working prototype: Masoud's face on an Arduino Uno + Waveshare 1.8" ST7735S screen. |
+| [`firmware/masoud_uno/`](firmware/masoud_uno/) | The first prototype: Masoud's face on an Arduino Uno + Waveshare 1.8" ST7735S screen. |
+| [`firmware/masoud_esp32/`](firmware/masoud_esp32/) | The same Masoud on an ESP32-WROOM-32 (NodeMCU-32, 38 pins): same face, moods, commands and PC voice, 50 fps, a 256 ms voice buffer. The step toward Wi-Fi, a mic and a shake sensor. |
 | [`tools/`](tools/) | `masoud_live.py` keeps him talking and serves the chat page (`masoud_chat.html`), `masoud_mind.py` is his AI mind, `masoud_say.py` makes him say anything. `emo_preview.cpp` renders the face on a PC with the same code, `make_splash.py` builds the boot wordmark, `make_logos.py` builds the logo SVGs. |
 | [`docs/`](docs/) | Images used here. |
 
@@ -143,6 +144,40 @@ The panel is 3.3 V only and RGB order (MADCTL `0x60`). Close the IDE's Serial Mo
 arduino-cli compile --fqbn arduino:avr:uno firmware/masoud_uno
 arduino-cli upload  --fqbn arduino:avr:uno -p COM14 firmware/masoud_uno
 ```
+
+### On the ESP32
+
+<img src="docs/masoud-wiring-esp32.svg" alt="ESP32 wiring: LCD VCC to 3V3, GND to GND, SCK to P18, MOSI to P23, LCD_CS to P5, DC to P16, RST to P17; speaker from P25 through 100 ohm to GND">
+
+| LCD header | ESP32 pin | | Speaker | ESP32 pin |
+|---|---|---|---|---|
+| VCC | **3V3** (never 5V) | | wire 1 | P25 through a **100 Ω** resistor (100 to 220 Ω, never less) |
+| GND | GND | | wire 2 | GND |
+| SCK | P18 | | | |
+| MOSI | P23 | | | |
+| LCD_CS | P5 | | | |
+| DC | P16 | | | |
+| RST | P17 | | | |
+| MISO, RAM_CS, BL | no wire | | | |
+
+Match the pins by the labels printed on the board. The ESP32 is 3.3 V like the panel, so
+no level shifter is needed (the Uno needed one for a permanent build). The sound is 8-bit PWM at
+312.5 kHz on P25 with an 8 kHz sample timer. Like on the Uno, it rests at 0 V in silence, so no DC flows
+through the speaker. **Louder:** a PAM8403 takes P25 through 1 kΩ on its L input, 5V/VIN and GND
+for power, and the speaker on L+ and L− (never L− to GND).
+
+At boot he checks the screen by reading its power mode back over the data line.
+The Serial log (115200) prints `screen: OK (power mode 9C)`, or `NO ANSWER` with the wiring
+list. `t` plays a 1.5 s test tone. GPIO 21/22 (I2C: shake sensor) and 26/27/32/33 (I2S mic)
+stay free for what comes next. `masoud_live.py` finds him on the ESP32's CH340 port by itself.
+Verified on the board: 50 fps, and streamed speech with 0 underruns.
+
+```sh
+arduino-cli compile --fqbn esp32:esp32:esp32 firmware/masoud_esp32
+arduino-cli upload  --fqbn esp32:esp32:esp32 -p COM4 firmware/masoud_esp32
+```
+
+Stop the talker first (`python tools/masoud_live.py --stop`); it holds the port.
 
 ### Preview on a PC
 
