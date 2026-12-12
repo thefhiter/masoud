@@ -209,6 +209,21 @@ dialog p.lead { margin: -8px 0 0; color: var(--soft); font-size: 14.5px; }
 .btn.primary { background: var(--yellow); border-color: var(--yellow); color: #0A0E17; font-weight: 800; }
 .btn.ghost { border-color: transparent; color: var(--soft); }
 .btn.ghost:hover { color: var(--text); }
+.teach-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.teach-row input { font: 400 18px/1.3 var(--body); }
+.teach-tip { color: var(--mute); font-size: 12.5px; margin-top: -6px; }
+.taught { border-top: 1px solid var(--hair); padding-top: 14px; }
+.taught h3 { margin: 0 0 10px; font: 700 12px/1 var(--display); letter-spacing: .12em; text-transform: uppercase; color: var(--mute); }
+.taught ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; max-height: 220px; overflow-y: auto; }
+.taught li { display: grid; grid-template-columns: 1fr auto 1fr auto; align-items: center; gap: 10px; padding: 4px 4px 4px 14px; border-radius: 12px; border: 1px solid var(--hair); background: var(--glass); font: 400 17px/1.3 var(--body); }
+.taught li .arrow { color: var(--mute); font-size: 14px; }
+.taught li .say { color: var(--cyan); }
+.taught li button { min-width: 44px; min-height: 44px; border-radius: 10px; border: 1px solid transparent; background: none; color: var(--soft); display: inline-grid; place-items: center; cursor: pointer; transition: color 160ms, border-color 160ms; }
+.taught li button:hover { color: var(--harissa); border-color: var(--hair-2); }
+.taught li button:focus-visible, .btn:focus-visible, .pill:focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px; }
+.taught li button svg { width: 18px; height: 18px; }
+.taught-empty { margin: 0; color: var(--mute); font-size: 13.5px; }
+@media (max-width: 520px) { .teach-row { grid-template-columns: 1fr; } }
 .toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 9; padding: 10px 16px; border-radius: 12px; background: var(--text); color: #0A0E17; font: 500 14px/1.3 var(--display); box-shadow: 0 20px 50px -20px rgba(0,0,0,.8); opacity: 0; pointer-events: none; transition: opacity 200ms; }
 .toast.show { opacity: 1; }
 
@@ -246,6 +261,10 @@ dialog p.lead { margin: -8px 0 0; color: var(--soft); font-size: 14.5px; }
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a6 6 0 0 0-6 6c0 2.2 1.2 3.7 2.5 4.9.8.7 1.5 1.6 1.5 2.6V18h4v-1.5c0-1 .7-1.9 1.5-2.6C16.8 12.7 18 11.2 18 9a6 6 0 0 0-6-6Z"/><path d="M10 21h4"/></svg>
     <span><span class="long">Mind: </span><span id="mind-name">…</span></span>
   </button>
+  <button class="pill" id="teach-open" type="button" aria-haspopup="dialog">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19V6a2 2 0 0 1 2-2h12v15H6a2 2 0 0 0-2 2Z"/><path d="M8 8h6"/><path d="M8 12h4"/></svg>
+    <span>Teach<span class="long"> a word</span></span>
+  </button>
 </header>
 
 <main>
@@ -268,11 +287,12 @@ dialog p.lead { margin: -8px 0 0; color: var(--soft); font-size: 14.5px; }
     <div class="log" id="log" role="log" aria-live="polite" aria-relevant="additions">
       <div class="empty" id="empty">
         <h1>Hello! <em>Talk to me.</em></h1>
-        <p>Write in English, French or Arabic. Masoud answers in your language, out loud, with the face to match.</p>
+        <p>Write in Derja, English or French. Masoud answers in your language, out loud, with the face to match.</p>
         <div class="suggest" id="suggest">
+          <button type="button" dir="rtl" lang="ar">شنوّة أحوالك اليوم؟</button>
+          <button type="button">aslema, chbik sakket?</button>
           <button type="button">Tell me a joke</button>
           <button type="button">Salut, ça va ?</button>
-          <button type="button" dir="rtl" lang="ar">كيف حالك اليوم؟</button>
           <button type="button">What's 12 times 7?</button>
         </div>
       </div>
@@ -285,7 +305,7 @@ dialog p.lead { margin: -8px 0 0; color: var(--soft); font-size: 14.5px; }
       </div>
       <div class="row">
         <label class="sr" for="text">Message to Masoud</label>
-        <textarea id="text" rows="1" dir="auto" placeholder="Write to Masoud in English, French or Arabic…" maxlength="500"></textarea>
+        <textarea id="text" rows="1" dir="auto" placeholder="Write to Masoud in Derja, English or French…" maxlength="500"></textarea>
         <button class="send" id="send" type="submit"><span>Send</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="m13 6 6 6-6 6"/></svg></button>
       </div>
       <p class="hint"><kbd>Enter</kbd> sends · <kbd>Shift</kbd>+<kbd>Enter</kbd> new line · start with <kbd>!</kbd> to make him say your words exactly</p>
@@ -300,11 +320,12 @@ dialog p.lead { margin: -8px 0 0; color: var(--soft); font-size: 14.5px; }
       <legend>Language</legend>
       <div class="seg" id="langs">
         <label><input type="radio" name="lang" value="auto"><span>Auto</span></label>
+        <label><input type="radio" name="lang" value="tn"><span>Derja <span lang="ar">تونسي</span></span></label>
         <label><input type="radio" name="lang" value="en"><span>English</span></label>
         <label><input type="radio" name="lang" value="fr"><span>Français</span></label>
-        <label><input type="radio" name="lang" value="ar"><span lang="ar">العربية</span></label>
+        <label><input type="radio" name="lang" value="ar"><span lang="ar">الفصحى</span></label>
       </div>
-      <small>Auto: he answers in the language you write in.</small>
+      <small>Auto: he answers in the language you write in; Arabic, or Arabizi like "aslema", gets Derja. الفصحى is formal Arabic.</small>
     </fieldset>
     <p class="lead">Who thinks for Masoud. If the one you pick fails, the next one that works answers, so he never goes quiet. Pet is the only one with no backup: no AI, on purpose.</p>
     <fieldset class="minds" id="minds"><legend>Choose</legend></fieldset>
@@ -325,6 +346,34 @@ dialog p.lead { margin: -8px 0 0; color: var(--soft); font-size: 14.5px; }
       <button class="btn" value="cancel" formnovalidate>Close</button>
       <button class="btn primary" type="button" id="mind-save">Save</button>
     </div>
+  </form>
+</dialog>
+
+<dialog id="teach" aria-labelledby="teach-title">
+  <form method="dialog" id="teach-form">
+    <h2 id="teach-title">Teach him a word</h2>
+    <p class="lead">A word he says wrong? Write it the way it should sound: vowel marks (شَ شُ شِ), a shadda (ـّ), a sukun (ـْ), or another spelling. He says it like that every time from now on.</p>
+    <div class="teach-row">
+      <div class="field">
+        <label for="teach-word">The word</label>
+        <input id="teach-word" type="text" dir="auto" lang="ar" maxlength="40" autocomplete="off" spellcheck="false" placeholder="شنوّة">
+      </div>
+      <div class="field">
+        <label for="teach-say">Say it like</label>
+        <input id="teach-say" type="text" dir="auto" lang="ar" maxlength="60" autocomplete="off" spellcheck="false" placeholder="شْنُوَّة">
+      </div>
+    </div>
+    <small class="teach-tip">Try a few spellings with <b>Hear it</b> and keep the one that sounds Tunisian.</small>
+    <div class="actions">
+      <button class="btn" value="cancel" formnovalidate>Close</button>
+      <button class="btn" type="button" id="teach-hear">Hear it</button>
+      <button class="btn primary" type="button" id="teach-save">Save</button>
+    </div>
+    <section class="taught" aria-labelledby="taught-title">
+      <h3 id="taught-title">Words he knows</h3>
+      <ul id="taught-list"></ul>
+      <p class="taught-empty" id="taught-empty">No words yet. When he says one wrong, teach it here.</p>
+    </section>
   </form>
 </dialog>
 
@@ -770,6 +819,47 @@ dialog p.lead { margin: -8px 0 0; color: var(--soft); font-size: 14.5px; }
     post('/api/forget', {}).then(function () { dlg.close(); toast('He forgot your conversation.'); });
   });
   loadMind().catch(function () {});
+
+  // ---------- teach him a word (the Derja lexicon) ----------
+  var teach = document.getElementById('teach'), tWord = document.getElementById('teach-word'), tSay = document.getElementById('teach-say');
+  var tList = document.getElementById('taught-list'), tEmpty = document.getElementById('taught-empty');
+  var X = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>';
+  function fillLexicon(lex) {
+    tList.textContent = '';
+    var words = Object.keys(lex || {}).sort();
+    tEmpty.hidden = words.length > 0;
+    words.forEach(function (w) {
+      var li = document.createElement('li');
+      li.innerHTML = '<span class="word" dir="auto"></span><span class="arrow" aria-hidden="true">→</span><span class="say" dir="auto"></span><button type="button"></button>';
+      li.querySelector('.word').textContent = w;
+      li.querySelector('.say').textContent = lex[w];
+      var b = li.querySelector('button'); b.innerHTML = X; b.setAttribute('aria-label', 'Forget how to say ' + w);
+      b.addEventListener('click', function () {
+        post('/api/lexicon', { word: w, say: '' }).then(function (l) { fillLexicon(l); toast('He forgot ' + w + '.'); });
+      });
+      tList.appendChild(li);
+    });
+  }
+  function loadLexicon() { return fetch('/api/lexicon', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(fillLexicon); }
+  document.getElementById('teach-open').addEventListener('click', function () { loadLexicon().catch(function () {}); teach.showModal(); tWord.focus(); });
+  var hear = document.getElementById('teach-hear');
+  hear.addEventListener('click', function () {
+    var text = tSay.value.trim() || tWord.value.trim();
+    if (!text) { toast('Write a word first.'); tWord.focus(); return; }
+    hear.disabled = true;
+    post('/api/chat', { text: text, mode: 'say' })
+      .then(function () { toast('Listen: he says it now.'); })
+      .catch(function () { toast('Could not reach him: is the talker running?'); })
+      .then(function () { setTimeout(function () { hear.disabled = false; }, 1200); });
+  });
+  document.getElementById('teach-save').addEventListener('click', function () {
+    var w = tWord.value.trim(), s = tSay.value.trim();
+    if (!w) { toast('Write the word he says wrong.'); tWord.focus(); return; }
+    if (!s) { toast('Write how he should say it.'); tSay.focus(); return; }
+    post('/api/lexicon', { word: w, say: s }).then(function (l) {
+      fillLexicon(l); toast('Saved: he says ' + w + ' like ' + s + '.'); tWord.value = ''; tSay.value = ''; tWord.focus();
+    }).catch(function () { toast('Could not save: is the talker running?'); });
+  });
   ta.focus();
 })();
 </script>

@@ -5,8 +5,8 @@
     python tools/masoud_say.py --file song.mp3                  # any audio file
     python tools/masoud_say.py "مرحبا" --preview hello.wav       # no robot: write what he'd sound like
 
-The voice is Microsoft's multilingual neural voice Remy (edge-tts,
-fr-FR-RemyMultilingualNeural): the same voice speaks English, French and Arabic.
+Voices (edge-tts): Arabic letters (Derja) are read by the Tunisian voice ar-TN-HediNeural,
+English and French by the multilingual voice fr-FR-RemyMultilingualNeural.
 It is pitched up a little so it sounds like a small robot, band-limited for the
 tiny speakers, and sent as 8-bit 8 kHz mono.
 
@@ -28,7 +28,8 @@ from serial.tools import list_ports
 
 RATE, CHUNK, BAUD = 8000, 32, 115200
 START, CREDIT, WHO = b"\x01", b"\x06", b"\x05"
-VOICE = "fr-FR-RemyMultilingualNeural"   # one voice for English, French and Arabic
+VOICE = "fr-FR-RemyMultilingualNeural"   # English and French
+AR_VOICE = "ar-TN-HediNeural"           # Derja and Arabic: the Tunisian voice
 
 
 def tts(text, voice, out):
@@ -142,7 +143,7 @@ def main():
     ap.add_argument("text", nargs="?", help="what Masoud says (English, French or Arabic)")
     ap.add_argument("--file", help="play an audio file instead of speaking text")
     ap.add_argument("--mood", help="face to show first: n h s a u z l ? d")
-    ap.add_argument("--voice", default=VOICE, help="edge-tts voice, e.g. en-US-AndrewMultilingualNeural")
+    ap.add_argument("--voice", help="edge-tts voice (default: Tunisian Hedi for Arabic letters, Remy otherwise)")
     ap.add_argument("--pitch", type=float, default=1.12, help="1.0 = natural voice")
     ap.add_argument("--port", help="COM port (found automatically otherwise)")
     ap.add_argument("--preview", help="write a WAV of what he'd say instead of sending it")
@@ -150,10 +151,11 @@ def main():
     if not args.text and not args.file:
         ap.error("give some text or --file")
 
+    voice = args.voice or (AR_VOICE if args.text and any("؀" <= c <= "ۿ" for c in args.text) else VOICE)
     with tempfile.TemporaryDirectory() as tmp:
         src = Path(args.file) if args.file else Path(tmp) / "say.mp3"
         if not args.file:
-            tts(args.text, args.voice, src)
+            tts(args.text, voice, src)
         data = to_u8(src, 1.0 if args.file else args.pitch)
 
     if args.preview:

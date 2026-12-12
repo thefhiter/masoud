@@ -7,7 +7,8 @@
 
 Chat with him at http://127.0.0.1:8766 (the "Chat with Masoud" shortcut on the
 Desktop): you type, his mind (masoud_mind.py) answers in your language (English, French or Arabic), his face
-takes the mood of the answer and he says it out loud. In "Say it" mode, or
+takes the mood of the answer and he says it out loud. Arabic letters are read by the
+Tunisian voice (ar-TN-HediNeural) with the words you taught him respelled (masoud_derja.py). In "Say it" mode, or
 with a message that starts with "!", he says your words exactly. In a console
 you can type to him too; when the background one is already running, the
 console chats through it.
@@ -22,6 +23,9 @@ while it is offline or on Pet.
 In the background (--wait, which --install uses) it waits for Masoud to be
 plugged in and reconnects if he is unplugged. It holds his USB port while it
 runs, so stop it before uploading a sketch. Log: %LOCALAPPDATA%\\masoud\\live.log
+He also hears you (masoud_ear.py): say his name, مسعود, into the PC's microphone, then talk
+in Derja; he answers out loud and learns your words as you talk (--ear always / off, --mic NAME).
+
 Lines are rendered once with his voice and cached in
 %LOCALAPPDATA%\\masoud\\voice. Needs: pip install edge-tts pyserial, ffmpeg on PATH.
 """
@@ -51,6 +55,8 @@ from serial.tools import list_ports
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import masoud_mind as mm  # noqa: E402
 import masoud_say as ms  # noqa: E402
+import masoud_derja as dj  # noqa: E402
+import masoud_ear as me  # noqa: E402
 
 HOME = Path(os.environ.get("LOCALAPPDATA", tempfile.gettempdir())) / "masoud"
 CACHE, PIDFILE, LOG = HOME / "voice", HOME / "live.pid", HOME / "live.log"
@@ -64,30 +70,34 @@ MOOD_KEYS = "nhsauzl?d"
 # The names the robot prints on Serial, in MOOD_KEYS order (the firmware's own names).
 MOOD_NAMES = ["Labes", "Mrigel!", "Mghboun", "Harissa!", "Ya mimti!", "Na3sen", "Mghrom", "Chkoun?!", "Dawkha! Bchwaya 3liya!"]
 GREETING = {
+    "tn": "عسلامة! أنا مسعود، صاحبك على البيرو. كل نهار، مسعود!",
     "en": "Hello! I'm Masoud, your desk buddy. Every day is a lucky day!",
     "fr": "Salut ! Moi c'est Masoud, ton copain de bureau. Chaque jour est un jour de chance !",
     "ar": "مرحبا! أنا مسعود، صديقك على المكتب. كل يوم هو يوم سعيد!",
 }
 OFFLINE = {
+    "tn": "مخي طافي توّا... عاود بعد شوية.",
     "en": "My brain is offline right now... try again in a moment.",
     "fr": "Mon cerveau est en panne... réessaie dans un instant.",
     "ar": "عقلي لا يعمل الآن... حاول بعد قليل.",
 }
 # What he says for each mood, keyed by the name the robot prints on Serial.
 LINES = {
-    "Mrigel!": {"en": "Yay! I'm so happy!", "fr": "Youpi ! Je suis trop content !", "ar": "رائع! أنا سعيد جدا!"},
-    "Mghboun": {"en": "Oh... I feel a little sad.", "fr": "Oh... je suis un peu triste.", "ar": "آه... أشعر ببعض الحزن."},
-    "Harissa!": {"en": "Grr! Don't make me angry!", "fr": "Grr ! Ne m'énerve pas !", "ar": "لا تغضبني!"},
-    "Ya mimti!": {"en": "Whoa! What was that?", "fr": "Oh là là ! C'était quoi, ça ?", "ar": "يا إلهي! ما هذا؟"},
-    "Na3sen": {"en": "So sleepy... let me nap a little.", "fr": "J'ai sommeil... laisse-moi faire une petite sieste.",
+    "Mrigel!": {"tn": "باهي برشا! أنا فرحان.", "en": "Yay! I'm so happy!", "fr": "Youpi ! Je suis trop content !", "ar": "رائع! أنا سعيد جدا!"},
+    "Mghboun": {"tn": "آه... أنا مغبون شوية.", "en": "Oh... I feel a little sad.", "fr": "Oh... je suis un peu triste.", "ar": "آه... أشعر ببعض الحزن."},
+    "Harissa!": {"tn": "هريسة! ما تقلقنيش!", "en": "Grr! Don't make me angry!", "fr": "Grr ! Ne m'énerve pas !", "ar": "لا تغضبني!"},
+    "Ya mimti!": {"tn": "يا ميمتي! شنوّة هذا؟", "en": "Whoa! What was that?", "fr": "Oh là là ! C'était quoi, ça ?", "ar": "يا إلهي! ما هذا؟"},
+    "Na3sen": {"tn": "نعسان... خليني نرقد شوية.", "en": "So sleepy... let me nap a little.", "fr": "J'ai sommeil... laisse-moi faire une petite sieste.",
                "ar": "أنا نعسان... دعني أغفو قليلا."},
-    "Mghrom": {"en": "I love you so much!", "fr": "Je t'adore !", "ar": "أحبك كثيرا!"},
-    "Chkoun?!": {"en": "Hmm, who's there?", "fr": "Hmm, qui est là ?", "ar": "همم، من هناك؟"},
-    "Dawkha! Bchwaya 3liya!": {"en": "Whoa, I'm dizzy! Easy on me!", "fr": "Oh, j'ai la tête qui tourne ! Doucement !",
+    "Mghrom": {"tn": "نحبك برشا!", "en": "I love you so much!", "fr": "Je t'adore !", "ar": "أحبك كثيرا!"},
+    "Chkoun?!": {"tn": "شكون؟ شكون غادي؟", "en": "Hmm, who's there?", "fr": "Hmm, qui est là ?", "ar": "همم، من هناك؟"},
+    "Dawkha! Bchwaya 3liya!": {"tn": "دوخة! بالشوية عليا!", "en": "Whoa, I'm dizzy! Easy on me!", "fr": "Oh, j'ai la tête qui tourne ! Doucement !",
                                "ar": "أشعر بالدوار! على مهلك!"},
 }
 # What he says by himself when it has been quiet.
 CHATTER = {
+    "tn": ["ما تنساش تشرب الماء!", "شنوّة أحوالك اليوم؟", "أنا هنا، كان تحتاجني قولي.", "تعرف؟ أنا روبو صغير، أما قلبي كبير.",
+           "يزّي من الخدمة، ارتاح شوية.", "شبيك ساكت؟", "نحب نسمع شوية موسيقى!", "حكيلي حاجة تفرّح!", "كل نهار، مسعود!"],
     "en": ["Don't forget to drink some water!", "How's your day going?", "I'm right here if you need me.",
            "Did you know? I'm a small robot with a big heart.", "Time for a little break, maybe?", "Why so quiet?",
            "I'd love some music right now!", "Tell me something fun!", "Every day is a lucky day!"],
@@ -100,6 +110,8 @@ CHATTER = {
            "كل يوم هو يوم سعيد!"],
 }
 CLOCK = {  # (from hour, to hour, line)
+    "tn": [(5, 12, "صباح الخير! نهارك مسعود."), (12, 18, "العشية زينة، نكملو الخدمة؟"),
+           (18, 23, "مساء الخير! كيفاش كان نهارك؟"), (23, 29, "الوقت فات... برّا ارقد، تصبح على خير.")],
     "en": [(5, 12, "Good morning! Have a lucky day."), (12, 18, "Good afternoon! Shall we keep going?"),
            (18, 23, "Good evening! How was your day?"), (23, 29, "It's late... time to sleep. Good night!")],
     "fr": [(5, 12, "Bonjour ! Passe une belle journée."), (12, 18, "Bon après-midi ! On continue ?"),
@@ -120,9 +132,16 @@ def speakable(text):
     return re.sub(r"\bMasoud\b", "Massoud", text, flags=re.I)
 
 
+AR_VOICE = ms.AR_VOICE                       # Arabic letters: the Tunisian voice (--ar-voice changes it)
+ARABIC = re.compile("[\u0600-\u06FF]")
+
+
 def voice_clip(text, voice, pitch, cache=True):
     """8 kHz u8 audio for text, from the cache or freshly rendered (and kept only with cache:
-    his AI-written lines are said once, so they would just pile up)."""
+    his AI-written lines are said once, so they would just pile up). Arabic letters go to the
+    Tunisian voice, with the words you taught him respelled."""
+    if ARABIC.search(text):
+        voice, text = AR_VOICE, dj.spoken(text)
     text = speakable(text)
     key = hashlib.sha1(f"v3|{voice}|{pitch}|{text}".encode()).hexdigest()[:16]   # v3: louder processing
     path = CACHE / f"{key}.u8"
@@ -225,9 +244,11 @@ class Hub:
         self.port = None          # COM name while Masoud is connected
         self.speaking = self.thinking = False
         self.mood = "n"
-        self.last_lang = "en"      # the language of his last answer: his own lines follow it
+        self.last_lang = "tn"      # the language of his last answer: his own lines follow it
         self.todo = queue.Queue()  # jobs for the serial loop: ("face", keys) / ("speak", mood, text, clip)
         self.voice = queue.Queue()  # answers waiting for their voice, rendered in order
+        self.ear = None            # masoud_ear.Ear when he listens on the microphone
+        self.to_learn = []         # what you said since he last learned from it
         threading.Thread(target=self.voice_worker, daemon=True).start()
 
     def quiet(self):
@@ -268,9 +289,33 @@ class Hub:
             return {"events": [e for e in self.events if e["id"] > since], "port": self.port,
                     "speaking": self.speaking, "thinking": self.thinking, "mood": self.mood,
                     "mind": mm.LABELS.get(self.mind.describe(), self.mind.describe()),
-                    "language": self.mind.language()}
+                    "language": self.mind.language(),
+                    "ear": {"mode": self.ear.mode, "mic": self.ear.mic_name, "hearing": self.ear.hearing,
+                            "open": self.ear.listening_now()} if self.ear else None}
 
-    def message(self, text, mode="chat", cid=None):
+    def heard(self, text):
+        """You said something to him out loud: he answers it, and every few sentences he
+        learns the Derja words you used (in the background)."""
+        dj.remember_heard(text)
+        if ARABIC.search(text):
+            self.to_learn.append(text)
+            if len(self.to_learn) >= 4:
+                batch, self.to_learn = self.to_learn, []
+                threading.Thread(target=self.learn, args=(batch,), daemon=True).start()
+        self.message(text, "chat", source="voice")
+
+    def learn(self, texts):
+        try:
+            pairs = [(w, m) for w, m in self.mind.learn_from(texts) if "مسعود" not in w]
+        except Exception as e:
+            say_print(f"  (could not learn just now: {e})")
+            return
+        if pairs:
+            dj.learn(pairs)
+            say_print("  learned from you: " + "، ".join(w for w, _ in pairs))
+            self.add("system", "He learned: " + "، ".join(w for w, _ in pairs), "system")
+
+    def message(self, text, mode="chat", cid=None, source="text"):
         """Your message -> his answer (or your words, in "say" mode), queued to be spoken."""
         text = (text or "").strip()[:500]
         if not text:
@@ -279,11 +324,11 @@ class Hub:
             mode, text = "say", text[1:].strip()
             if not text:
                 return None
-        self.add("you", text, mode, cid=cid)
+        self.add("you", text, mode, cid=cid, source=source)
         mood, used, seconds, extra = None, None, 0.0, {}
         if mode == "say":
             said, kind = text, "said"
-            self.last_lang = mm.detect_lang(text)
+            self.last_lang = mm.speech_lang(text, self.mind.language())
         else:
             self.thinking = True
             self.todo.put(("face", "8"))              # eyes up: he is thinking
@@ -297,7 +342,7 @@ class Hub:
                 self.thinking = False
             self.mood = mood
             if kind == "reply":
-                self.last_lang = mm.detect_lang(said)
+                self.last_lang = mm.speech_lang(said, self.mind.language())
             failed = [mm.LABELS.get(m, m) for m in self.mind.failed if m != used]
             if failed:                                # the chosen mind failed and a backup answered
                 extra["failed"] = failed
@@ -351,6 +396,8 @@ class ChatServer(BaseHTTPRequestHandler):
             return self.send(200, self.hub.state(since))
         if url.path == "/api/mind":
             return self.send(200, self.hub.mind.info())
+        if url.path == "/api/lexicon":
+            return self.send(200, dj.lexicon())
         self.send(404, {"error": "not found"})
 
     def do_POST(self):
@@ -367,6 +414,12 @@ class ChatServer(BaseHTTPRequestHandler):
         if path == "/api/mood":
             self.hub.poke(str(body.get("key", ""))[:1])
             return self.send(200, {"ok": True})
+        if path == "/api/lexicon":                  # {"word": ..., "say": ...}; an empty say forgets the word
+            word, say = str(body.get("word", ""))[:40], str(body.get("say", ""))[:60]
+            lex = dj.teach(word, say)
+            if word:
+                self.hub.add("system", f"He says {word} like {say} now." if say and say != word else f"He forgot how to say {word}.", "system")
+            return self.send(200, lex)
         if path == "/api/forget":
             self.hub.mind.forget()
             self.hub.add("system", "He forgot the conversation.", "system")
@@ -537,6 +590,11 @@ def live(args):
     hub = Hub(mind, args)
     say_print(f"his mind: {mm.LABELS.get(mind.describe())} (in order: {', '.join(mind.order())})")
     threading.Thread(target=mind.warm, daemon=True).start()
+    ear_mode = args.ear or mind.cfg.get("ear", "name")
+    if ear_mode != "off":
+        lang = {"tn": "ar", "ar": "ar", "en": "en", "fr": "fr"}.get(mind.language())   # auto: Whisper finds it
+        hub.ear = me.Ear(hub.heard, lambda: hub.speaking, mind.key("groq_key", "GROQ_API_KEY"), lang, ear_mode, args.mic)
+        hub.ear.start()
     serve_chat(hub)
     if args.open:
         webbrowser.open(CHAT_URL)
@@ -595,7 +653,8 @@ def live(args):
                         mood = line[1:-1]
                         hub.mood = MOOD_KEYS[MOOD_NAMES.index(mood)]
                         now = time.time()
-                        if mood in LINES and now - last_spoke > args.quiet_gap and now > quiet_moods_until:
+                        you_talk = hub.ear and hub.ear.busy_hearing()   # you are talking to him: no mood comments
+                        if mood in LINES and now - last_spoke > args.quiet_gap and now > quiet_moods_until and not you_talk:
                             got = muse.take(hub.mood, hub.lang)
                             if got:
                                 _, text, clip = got
@@ -607,7 +666,7 @@ def live(args):
                             muse.said(text)
                             last_spoke, buf = time.time(), b""
                             next_chat = last_spoke + args.every * random.uniform(0.7, 1.3)
-                if hub.thinking:                 # an answer is on its way: no chatter now
+                if hub.thinking or (hub.ear and hub.ear.busy_hearing()):   # an answer is on its way, or you talk
                     next_chat = max(next_chat, time.time() + 5)
                 if args.every > 0 and time.time() > next_chat:
                     got = muse.take("c", hub.lang)
@@ -620,6 +679,8 @@ def live(args):
                     hub.add("masoud", text, "auto")
                     speak(port, clip, text + (" (ai)" if got else ""))
                     muse.said(text)
+                    if hub.ear and text.rstrip().endswith(("?", "؟")):
+                        hub.ear.exchanged()         # he asked you something: answer without his name
                     last_spoke, buf = time.time(), b""
                     next_chat = last_spoke + args.every * random.uniform(0.7, 1.3)
                 try:
@@ -637,6 +698,8 @@ def live(args):
                         quiet_moods_until = time.time() + 2   # and no comment on that mood: he is answering
                         time.sleep(0.15)
                     speak(port, clip, text)
+                    if hub.ear:
+                        hub.ear.exchanged()         # he answered you: keep talking without his name
                     last_spoke, buf = time.time(), b""
                     next_chat = last_spoke + args.every * random.uniform(0.7, 1.3)
         except (serial.SerialException, OSError):
@@ -654,16 +717,21 @@ def live(args):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--port", help="COM port (found automatically otherwise)")
-    ap.add_argument("--voice", default=ms.VOICE)
+    ap.add_argument("--voice", default=ms.VOICE, help="voice for English and French")
+    ap.add_argument("--ar-voice", default=ms.AR_VOICE, help="voice for Derja and Arabic (Arabic letters)")
     ap.add_argument("--pitch", type=float, default=1.12)
     ap.add_argument("--every", type=float, default=18, help="seconds of quiet before he talks on his own (0 = never)")
     ap.add_argument("--quiet-gap", type=float, default=2.0, help="seconds after speaking before he comments on a mood")
     ap.add_argument("--wait", action="store_true", help="wait for Masoud and reconnect after unplugging")
+    ap.add_argument("--ear", choices=("name", "always", "off"), help="listen on the microphone (default: name)")
+    ap.add_argument("--mic", help="part of the microphone's name (default: the one that hears)")
     ap.add_argument("--open", action="store_true", help="open the chat page in the browser")
     ap.add_argument("--install", action="store_true", help="start with Windows, in the background")
     ap.add_argument("--uninstall", action="store_true")
     ap.add_argument("--stop", action="store_true", help="stop the background talker")
     args = ap.parse_args()
+    global AR_VOICE
+    AR_VOICE = args.ar_voice
 
     if sys.stdout is None or not hasattr(sys.stdout, "write"):   # pythonw: no console, log to a file
         HOME.mkdir(parents=True, exist_ok=True)
