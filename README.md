@@ -179,6 +179,41 @@ arduino-cli upload  --fqbn esp32:esp32:esp32 -p COM4 firmware/masoud_esp32
 
 Stop the talker first (`python tools/masoud_live.py --stop`); it holds the port.
 
+### The screen show
+
+<img src="docs/masoud-show.gif" width="320" alt="The show: MASOUD title with a beating heart, plasma, the loves-me-not daisy, a tunnel, a spectrum, heart eyes dancing, warp stars, heart bursts, code rain, a sine scroller">
+
+<img src="docs/masoud-show-scenes.png" alt="The ten scenes: title, plasma, daisy, tunnel, equalizer, dancing face, stars, hearts, matrix, scroller">
+
+On the ESP32 he can put on a show: ten demoscene-style scenes in a loop (about 110 s), all
+dancing to what comes out of his speaker. He keeps the last 256 samples he played. A 128-point FFT
+turns them into 16 spectrum bands, and a jump in low-band energy counts as a beat.
+In the **daisy** scene a petal falls on every other beat, "loves me... loves me not", and with 13 petals it always ends on *LOVES ME!*
+In the **face** scene his own eyes dance over a tunnel, with heart eyes first and then happy eyes.
+
+```sh
+python tools/masoud_show.py                # his own beat now; "Love Me Not" as soon as it is in Downloads
+python tools/masoud_show.py song.mp3       # any song file
+python tools/masoud_show.py --stop         # his face again
+```
+
+`masoud_show.py` streams the music with the same protocol as his voice (music filter: 140 Hz to
+3.7 kHz, compressed loud for the small speaker). With no file it plays an original 116 BPM groove
+made in numpy: kick, clap, hats, pulse bass and an arpeggio over Am, F, C, G, with a small hook.
+It checks Downloads, Music and Desktop for a file named *love me not* before every loop.
+From Serial: `v` starts the show, `f` brings his face back, `0x02 title \n` sets the song name.
+It runs at 28 to 38 fps on the board (push 18 to 26 ms at 16 MHz SPI, effects 2 to 8 ms).
+
+`tools/show_preview.cpp` runs the same `show.h` on a PC with a fake song, and
+`tools/show_sheet.py` makes the pictures above:
+
+```sh
+python -m ziglang cc -x c++ -std=c++17 -O2 -fno-exceptions -fno-rtti -fno-threadsafe-statics -DSHOW_PREVIEW -Itools -Itools/shim tools/show_preview.cpp -o show_preview.exe
+show_preview.exe out && python tools/show_sheet.py out --gif docs/masoud-show.gif
+```
+
+The text font comes from `tools/make_show_font.py` (Segoe UI Black, 13 px, 1 bit).
+
 ### Preview on a PC
 
 `emo_face.h` and `splash.h` have no Arduino code, so the same files render on a PC. The preview

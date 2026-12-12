@@ -6,6 +6,8 @@
 //   u Ya mimti! (surprised)   z Na3sen (sleepy)   l Mghrom (in love)
 //   ? Chkoun?! (suspicious)   d Dawkha! (dizzy)   t speaker test tone
 //   b blink  w wink  4/6/8/2 look left/right/up/down  5 center  x autonomous on/off
+//   v the screen show (effects that dance to his sound, show.h)   f his face again
+//   0x02 <title> newline: the song title the show displays
 //
 // Wiring (LCD header order: VCC GND MISO MOSI SCK LCD_CS RAM_CS DC RST BL):
 //   LCD VCC -> 3V3 (never 5V: the panel is 3.3 V only)   LCD GND -> GND
@@ -19,6 +21,7 @@
 #include "emo_face.h"
 #include "splash.h"
 #include "masoud_audio.h"
+#include "show.h"
 
 #define TFT_SCK  18
 #define TFT_MOSI 23
@@ -176,6 +179,54 @@ uint32_t lastMicros, lastFrame, lastCheck, fpsStart;
 uint16_t frames;
 uint32_t updateMicros, drawMicros;
 bool panelSeen = false;
+bool showMode = false, faceAutoBefore = true;
+
+// The show's frame buffer to the panel, in strips, with the voice fed in between.
+void pushFrame() {
+  Panel p;
+  p.window(0, 0, show::W - 1, show::H - 1);
+  for (int y = 0; y < show::H; y += 16) {
+    SPI.writePixels(show::fb + y * show::W, show::W * 16 * 2);
+    audio::pump();
+  }
+  p.end();
+}
+
+void startShow() {
+  if (!show::begin()) { Serial.println(F("SHOW: not enough memory")); return; }
+  if (!showMode) faceAutoBefore = face.autoMode();
+  face.setAuto(false);
+  showMode = true;
+  Serial.println(F("SHOW: on"));
+}
+
+void stopShow() {
+  if (!showMode) return;
+  showMode = false;
+  show::fill(0);
+  pushFrame();                       // a black screen, then his face draws itself again
+  face.setAuto(faceAutoBefore);
+  face.setMood(emo::HAPPY);
+  face.look(0, 0);
+  face.invalidate();
+  Serial.println(F("SHOW: off"));
+}
+
+// 0x02 <title> newline: what the show writes as the song's name.
+void readTitle() {
+  char buf[40];
+  uint8_t n = 0;
+  uint32_t t0 = millis();
+  while (millis() - t0 < 300) {
+    if (!Serial.available()) { delay(1); continue; }
+    char c = Serial.read();
+    if (c == '\n' || c == '\r') break;
+    if (n < sizeof buf - 1) buf[n++] = c;
+  }
+  buf[n] = 0;
+  show::setTitle(buf);
+  Serial.print(F("SHOW: title ")); Serial.println(buf);
+}
 
 void setup() {
   Serial.setRxBufferSize(4096);   // speech arrives in bursts; never drop a byte
@@ -217,6 +268,9 @@ void loop() {
     if (c == audio::START) { audio::beginStream(); break; }   // the rest is speech
     if (c == 0x05) { Serial.println(F("MASOUD")); continue; }  // "who are you?" for port finding
     if (c == 't') { audio::testTone(); Serial.println(F("TEST TONE: 1 kHz for 1.5 s")); continue; }
+    if (c == 'v') { startShow(); continue; }
+    if (c == 'f') { stopShow(); continue; }
+    if (c == 0x02) { readTitle(); continue; }
     if (face.command(c)) {
       Serial.print(F("> ")); Serial.print(c);
       if (c == 'x') Serial.print(face.autoMode() ? F(" auto on") : F(" auto off"));
@@ -225,6 +279,26 @@ void loop() {
   }
 
   uint32_t now = micros();
+  if (showMode) {
+    float dt = (now - lastMicros) * 1e-6f;
+    lastMicros = now;
+    if (dt > 0.1f) dt = 0.1f;
+    uint32_t t1 = micros();
+    show::frame(dt, face);
+    uint32_t t2 = micros();
+    pushFrame();
+    updateMicros += t2 - t1;
+    drawMicros += micros() - t2;
+    frames++;
+    uint32_t ms = millis();
+    if (ms - fpsStart >= 5000) {
+      Serial.printf("show fps %lu (%s, effect %lu us, push %lu us)%s\n", (unsigned long)frames * 1000UL / (ms - fpsStart), show::sceneName(),
+                    updateMicros / frames, drawMicros / frames, show::F.live ? " music" : "");
+      frames = 0; updateMicros = drawMicros = 0; fpsStart = ms;
+    }
+    delay(1);
+    return;
+  }
   if (now - lastFrame < FRAME_US) { delay(1); return; }
   lastFrame = now;
   float dt = (now - lastMicros) * 1e-6f;

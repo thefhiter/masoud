@@ -76,6 +76,8 @@ static volatile uint16_t dry = 0;        // empty-buffer samples not yet known t
 static volatile bool playing = false, feeding = false;
 static volatile uint8_t last = 128, peak = 0;
 static volatile uint8_t bias = 0;            // 0 when quiet, ramps to 128 while sounding
+static volatile uint8_t hist[256];           // the last 256 samples played: the screen show's spectrum
+static volatile uint8_t histPos = 0;
 
 static const Note *volatile song = nullptr;   // current chirp
 static volatile uint16_t left = 0, done = 0;  // samples left / done in this note
@@ -122,6 +124,7 @@ static void ARDUINO_ISR_ATTR onSample() {
   } else {
     s = synth();
   }
+  hist[histPos++] = s;
   uint8_t d = s > 128 ? s - 128 : 128 - s;
   if (d > peak) peak = d;
   // rest at 0 V in silence (no DC through a speaker wired straight to the pin),
@@ -155,6 +158,15 @@ static void testTone() { if (streaming) return; portENTER_CRITICAL(&mux); song =
 // Loudest sample since the last call, 0..128 (drives the talking eyes).
 static uint8_t takePeak() { portENTER_CRITICAL(&mux); uint8_t p = peak; peak = 0; portEXIT_CRITICAL(&mux); return p; }
 static bool talking() { return playing; }
+// Anything coming out of the speaker right now (speech, music or a chirp)?
+static bool sounding() { return playing || song || left; }
+// The last n (<= 256) samples played, oldest first, 128 = silence.
+static void snapshot(uint8_t *out, uint16_t n) {
+  portENTER_CRITICAL(&mux);
+  uint8_t p = histPos - n;
+  for (uint16_t i = 0; i < n; i++) out[i] = hist[(uint8_t)(p + i)];
+  portEXIT_CRITICAL(&mux);
+}
 static bool isStreaming() { return streaming; }
 
 static void beginStream() {
