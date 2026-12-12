@@ -111,7 +111,14 @@ def read_line(s, want, timeout):
     return buf
 
 
-def stream(s, data):
+NO_ZERO = bytes([1]) + bytes(range(1, 256))   # audio never uses byte 0: on the ESP32 it starts a text record
+
+
+def stream(s, data, raw=False):
+    """Send audio with the credit flow control. raw=True: data is already clean (no zero audio
+    bytes) and may carry text records (0x00 kind len text), e.g. lyrics from masoud_show.py."""
+    if not raw:
+        data = data.translate(NO_ZERO)
     s.reset_input_buffer()
     s.write(START)
     got = read_line(s, b"OK:START", 2.0)

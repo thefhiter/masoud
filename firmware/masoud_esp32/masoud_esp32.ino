@@ -278,6 +278,14 @@ void loop() {
     }
   }
 
+  static char cueText[64];
+  char cueKind;
+  while (audio::takeCue(cueKind, cueText))      // lyrics riding in the music, due now
+    if (showMode) {
+      show::cue(cueKind, cueText);
+      if (cueKind == 'L') Serial.printf("lyric line at %.2f s (%u chars)\n", audio::played / 8000.0f, (unsigned)strlen(cueText));
+    }
+
   uint32_t now = micros();
   if (showMode) {
     float dt = (now - lastMicros) * 1e-6f;

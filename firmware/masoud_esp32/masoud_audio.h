@@ -92,6 +92,18 @@ static uint16_t rxSinceCredit = 0;
 static uint32_t lastAudio = 0;
 static hw_timer_t *timer = nullptr;
 
+// Text riding inside a stream (lyrics): an audio byte is never 0, so 0x00 starts a
+// record "0x00 kind len text". Each record is stamped with the number of samples
+// received before it and handed out when the speaker reaches that sample, so a
+// lyric line shows exactly when it is sung, however much audio is buffered.
+struct Cue { uint32_t at; char kind; char text[64]; };
+static Cue cues[8];
+static uint8_t cueHead = 0, cueTail = 0;
+static uint32_t fed = 0;                    // samples received in this stream
+static volatile uint32_t played = 0;        // samples played from it
+static uint8_t recState = 0, recKind = 0, recLeft = 0, recLen = 0;
+static char recBuf[64];
+
 // Load the next note of the current chirp (interrupt context or inside the lock).
 static void nextNote() {
   const Note n = *song;
@@ -119,7 +131,7 @@ static void ARDUINO_ISR_ATTR onSample() {
   uint8_t s;
   if (playing) {
     uint16_t t = tail;
-    if (head != t) { s = ring[t]; tail = t + 1 == RING ? 0 : t + 1; last = s; }
+    if (head != t) { s = ring[t]; tail = t + 1 == RING ? 0 : t + 1; last = s; played++; }
     else { s = last; if (feeding) dry++; }   // hold the level: a jump would click
   } else {
     s = synth();
@@ -170,7 +182,8 @@ static void snapshot(uint8_t *out, uint16_t n) {
 static bool isStreaming() { return streaming; }
 
 static void beginStream() {
-  portENTER_CRITICAL(&mux); head = tail = 0; song = nullptr; left = 0; dry = 0; underruns = 0; portEXIT_CRITICAL(&mux);
+  portENTER_CRITICAL(&mux); head = tail = 0; song = nullptr; left = 0; dry = 0; underruns = 0; played = 0; portEXIT_CRITICAL(&mux);
+  fed = 0; recState = 0; cueHead = cueTail = 0;
   outstanding = 0; rxSinceCredit = 0;
   streaming = true; gotData = false; playing = false; feeding = false;
   lastAudio = millis();
@@ -184,6 +197,28 @@ static void endStream() {
   Serial.println(underruns);
 }
 
+static void record(uint8_t b) {
+  if (recState == 1) { recKind = b; recState = 2; return; }
+  if (recState == 2) { recLeft = b; recLen = 0; recState = 3; if (b) return; }
+  else { if (recLen < sizeof recBuf - 1) recBuf[recLen++] = (char)b; if (--recLeft) return; }
+  recBuf[recLen] = 0;
+  recState = 0;
+  Cue &c = cues[cueHead];
+  c.at = fed; c.kind = (char)recKind;
+  memcpy(c.text, recBuf, recLen + 1);
+  cueHead = (cueHead + 1) & 7;
+  if (cueHead == cueTail) cueTail = (cueTail + 1) & 7;   // full: the oldest goes
+}
+
+// The next text record whose moment has come (false if none yet).
+static bool takeCue(char &kind, char *text) {
+  if (cueTail == cueHead || (int32_t)(played - cues[cueTail].at) < 0) return false;
+  kind = cues[cueTail].kind;
+  strcpy(text, cues[cueTail].text);
+  cueTail = (cueTail + 1) & 7;
+  return true;
+}
+
 // Move received speech into the ring and hand out credits. Call it often:
 // the face renderer calls it between rows.
 static void pump() {
@@ -193,11 +228,15 @@ static void pump() {
   int n = Serial.available();
   if (n > 0) {
     while (n-- > 0) {
+      uint8_t b = (uint8_t)Serial.read();
+      rxSinceCredit++;                                // every byte counts for the credits, text too
+      if (recState) { record(b); continue; }
+      if (b == 0) { recState = 1; continue; }         // a text record starts
       uint16_t next = h + 1 == RING ? 0 : h + 1;
-      if (next == t) { Serial.read(); continue; }     // full; credits make this impossible
-      ring[h] = (uint8_t)Serial.read();
+      if (next == t) continue;                        // full; credits make this impossible
+      ring[h] = b;
       h = next;
-      rxSinceCredit++;
+      fed++;
     }
     // dry samples followed by more audio were a real gap; the drain after
     // the last chunk is not, so it never gets counted

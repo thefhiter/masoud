@@ -51,6 +51,13 @@ static int8_t SIN[256];
 static uint16_t pal[256];
 static char title[40] = "LOVE ME NOT";
 static float DT = 0.03f, T = 0;
+// Lyrics (karaoke): cues ride inside the music stream (masoud_audio.h) and land here
+// the moment they are sung: 'L' a new line, 'W' words sung so far, 'C' clear, 'T' title.
+static char lyric[64] = "";
+static uint8_t sung = 255;            // 255: no word timing, the whole line in one color
+static float lyricAge = 0;
+static bool lyricsMode = false;       // lyrics came in: scenes keep the bottom of the screen free
+static void setTitle(const char *s);
 
 // ---- small helpers ------------------------------------------------------------
 
@@ -271,7 +278,7 @@ static void fxTitle(float t) {
   if (g) { text(m, x - g, y0, 2, CYAN); text(m, x + g, y0, 2, HARISSA); }
   text(m, x, y0, 2, YELLOW);
   if (t > 0.8f) heart(CX, 66, 17 * fminf(1, (t - 0.8f) * 3) * (1 + 0.22f * F.beatEnv), PINK);
-  if (t > 1.4f) textShadow(title, fitX(title, 1, t), 100, 1, LIME, rgb(80, 0, 40), 3, T * 4);
+  if (t > 1.4f && !lyricsMode) textShadow(title, fitX(title, 1, t), 100, 1, LIME, rgb(80, 0, 40), 3, T * 4);
 }
 
 static void fxPlasma(float) {
@@ -283,7 +290,7 @@ static void fxPlasma(float) {
       uint16_t col = pal[(uint8_t)((v >> 2) + shift)];
       fb[i] = boost ? mix(col, WHITE, boost) : col;
     }
-  textShadow("MASOUD OS", 4, H - 16, 1, LIME, NIGHT);
+  if (!lyricsMode) textShadow("MASOUD OS", 4, H - 16, 1, LIME, NIGHT);
 }
 
 static float tunMove = 0, tunRot = 0;
@@ -369,7 +376,7 @@ static void fxDaisy(float t) {
   particles();
   const char *ph = plucked == 0 ? "loves me... ?" : endT >= 0 ? "LOVES ME!" : plucked % 2 ? "LOVES ME" : "LOVES ME NOT";
   bool me = plucked % 2 == 1;
-  textShadow(ph, (W - textW(ph, 1)) / 2, 108, 1, plucked == 0 ? LIME : me ? PINK : rgb(150, 160, 180), NIGHT);
+  textShadow(ph, (W - textW(ph, 1)) / 2, lyricsMode ? 4 : 108, 1, plucked == 0 ? LIME : me ? PINK : rgb(150, 160, 180), NIGHT);
 }
 
 // The sketch's own face, drawn into the frame buffer; black is see-through.
@@ -439,7 +446,7 @@ static void fxHearts(float t) {
   if (F.beat) burst(14, CX, CY, 95);
   heart(CX, CY - 4, 22 * (1 + 0.25f * F.beatEnv), PINK);
   particles();
-  textShadow(title, fitX(title, 1, t), 106, 1, LIME, rgb(80, 0, 40), 2, T * 5);
+  if (!lyricsMode) textShadow(title, fitX(title, 1, t), 106, 1, LIME, rgb(80, 0, 40), 2, T * 5);
 }
 
 struct Drop { float y, speed; char ch; };
@@ -501,6 +508,61 @@ static void transition() {
   if (sceneT < 0.12f) for (int i = 0; i < N; i++) fb[i] = mix(fb[i], WHITE, (int)((1 - sceneT / 0.12f) * 200));
 }
 
+// The current lyric line at the bottom, wrapped to 3 lines over a dark band,
+// sung words in pink. A new line slides up into place.
+static void drawLyric() {
+  if (!lyric[0]) return;
+  lyricAge += DT;
+  const char *wp[16];
+  uint8_t wl[16];
+  int ww[16], nw = 0;
+  for (const char *p = lyric; *p && nw < 16;) {
+    while (*p == ' ') p++;
+    if (!*p) break;
+    const char *q = p;
+    int w = 0;
+    while (*q && *q != ' ') w += glyph(*q++).advance;
+    wp[nw] = p; wl[nw] = q - p; ww[nw] = w; nw++;
+    p = q;
+  }
+  const int space = glyph(' ').advance, lh = 14;
+  int first[4], width[4], nl = 0, cur = -1;
+  for (int i = 0; i < nw; i++) {
+    if (cur >= 0 && cur + space + ww[i] <= W - 6) { cur += space + ww[i]; continue; }
+    if (nl == 3) { nw = i; break; }                    // a 4th line would not fit: cut it
+    if (nl) width[nl - 1] = cur;
+    first[nl++] = i;
+    cur = ww[i];
+  }
+  if (!nl) return;
+  width[nl - 1] = cur;
+  first[nl] = nw;
+  int y0 = H - nl * lh - 2 + (lyricAge < 0.15f ? (int)((0.15f - lyricAge) / 0.15f * 10) : 0);
+  for (int i = (y0 - 3 < 0 ? 0 : y0 - 3) * W; i < N; i++) fb[i] = scale(fb[i], 64);
+  char word[64];
+  for (int l = 0; l < nl; l++) {
+    int x = (W - width[l]) / 2, y = y0 + l * lh;
+    for (int i = first[l]; i < first[l + 1]; i++) {
+      memcpy(word, wp[i], wl[i]);
+      word[wl[i]] = 0;
+      bool on = sung != 255 && i < sung, now = on && i == sung - 1;
+      uint16_t col = sung == 255 ? LIME : on ? (now ? mix(PINK, WHITE, (int)(F.beatEnv * 120)) : PINK) : LIME;
+      textShadow(word, x, y - (now && F.beatEnv > 0.5f ? 1 : 0), 1, col, BLACK);
+      x += ww[i] + space;
+    }
+  }
+}
+
+static void cue(char kind, const char *s) {
+  if (kind == 'L') {
+    strncpy(lyric, s, sizeof lyric - 1);
+    lyric[sizeof lyric - 1] = 0;
+    sung = 0; lyricAge = 0; lyricsMode = true;
+  } else if (kind == 'W') sung = (uint8_t)atoi(s);
+  else if (kind == 'C') lyric[0] = 0;
+  else if (kind == 'T') setTitle(s);
+}
+
 static void enter(uint8_t s) {
   scene = s; sceneT = 0;
   if (s == DAISY) daisyReset(0);
@@ -535,6 +597,7 @@ static bool begin() {
     ready = true;
   }
   for (auto &p : parts) p.life = 0;
+  lyric[0] = 0; lyricsMode = false;
   fill(BLACK);
   enter(TITLE);
   return true;
@@ -554,7 +617,7 @@ static void frame(float dt, emo::Face &face) {
     case TITLE: fxTitle(sceneT); break;
     case PLASMA: fxPlasma(sceneT); break;
     case DAISY: fxDaisy(sceneT); break;
-    case TUNNEL: fxTunnel(sceneT); textShadow("MASOUD OS", 4, H - 16, 1, LIME, NIGHT); break;
+    case TUNNEL: fxTunnel(sceneT); if (!lyricsMode) textShadow("MASOUD OS", 4, H - 16, 1, LIME, NIGHT); break;
     case EQ: fxEq(sceneT); break;
     case FACE: fxFace(sceneT, face); break;
     case STARS: fxStars(sceneT); break;
@@ -563,6 +626,7 @@ static void frame(float dt, emo::Face &face) {
     default: fxScroller(sceneT); break;
   }
   transition();
+  drawLyric();
 }
 
 static const char *sceneName() {

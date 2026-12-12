@@ -19,12 +19,14 @@ His talker (masoud_live.py) holds the same USB port, so it is stopped while
 the show plays and started again afterwards. Ctrl+C ends the show.
 """
 import argparse
+import json
 import os
 import re
 import subprocess
 import sys
 import tempfile
 import time
+import unicodedata
 import wave
 from pathlib import Path
 
@@ -37,7 +39,9 @@ RATE = ms.RATE
 HOME = Path(os.environ.get("LOCALAPPDATA", tempfile.gettempdir())) / "masoud"
 SONG = re.compile(r"love[\s_\-.]*me[\s_\-.]*not", re.I)
 AUDIO = {".mp3", ".m4a", ".webm", ".opus", ".wav", ".ogg", ".flac", ".mp4", ".aac"}
-WATCH = [Path.home() / "Downloads", Path.home() / "Music", Path.home() / "Desktop", Path.home() / "OneDrive" / "Music"]
+MUSIC = Path(os.environ.get("MASOUD_MUSIC") or ("D:/masoud/music" if Path("D:/").exists() else HOME / "music"))   # big files on D:, C: is full
+WATCH = [MUSIC, Path.home() / "Downloads", Path.home() / "Music", Path.home() / "Desktop", Path.home() / "OneDrive" / "Music"]
+LYRICS_TOOL = Path(__file__).with_name("masoud_lyrics.py")
 # Music, not speech: keep more of the low end the speaker can play and squeeze it loud.
 MUSIC_FILTER = ("highpass=f=140,lowpass=f=3700,"
                 "acompressor=threshold=-26dB:ratio=6:attack=3:release=80:makeup=12,"
@@ -133,12 +137,62 @@ def music_u8(path):
     """Any audio file -> 8 kHz unsigned 8-bit mono, made loud for his small speaker."""
     cmd = ["ffmpeg", "-loglevel", "error", "-i", str(path), "-af", MUSIC_FILTER,
            "-ar", str(RATE), "-ac", "1", "-f", "u8", "-"]
-    data = bytearray(subprocess.run(cmd, capture_output=True, check=True).stdout)
+    data = bytearray(subprocess.run(cmd, capture_output=True, check=True).stdout.translate(ms.NO_ZERO))
     for i in range(min(len(data), 400)):                    # 50 ms fades, no click
         k = i / 400
         data[i] = int(128 + (data[i] - 128) * k)
         data[-1 - i] = int(128 + (data[-1 - i] - 128) * k)
-    return bytes(data)
+    return bytes(data).translate(ms.NO_ZERO)
+
+
+# ---- lyrics -----------------------------------------------------------------------------
+
+def ascii_text(s):
+    """What his font can draw: plain ASCII, curly quotes straightened."""
+    s = s.translate({0x2018: "'", 0x2019: "'", 0x201C: '"', 0x201D: '"'})
+    s = unicodedata.normalize("NFKD", s).encode("ascii", "ignore").decode()
+    return re.sub(r"\s+", " ", s).strip()
+
+
+def record(kind, text=""):
+    t = ascii_text(text).encode()[:63]
+    return b"\x00" + kind.encode() + bytes([len(t)]) + t
+
+
+def with_lyrics(data, lines):
+    """Weave lyric cues into the audio at the samples where they are sung: a line when it
+    starts, how many words are sung as each word starts, a clear after a line when a long gap follows."""
+    cues = []
+    for i, ln in enumerate(lines):
+        cues.append((ln["t"], 0, record("L", ln["text"])))
+        for k, (t, _) in enumerate(ln.get("words", [])):
+            cues.append((t, 1, record("W", str(k + 1))))
+        nxt = lines[i + 1]["t"] if i + 1 < len(lines) else ln["e"] + 99
+        if nxt - ln["e"] > 2.0:
+            cues.append((ln["e"] + 0.8, 2, record("C")))
+    out, pos = bytearray(), 0
+    for t, _, rec in sorted(cues):
+        at = max(pos, min(len(data), int(t * RATE)))
+        out += data[pos:at] + rec
+        pos = at
+    return bytes(out + data[pos:])
+
+
+def lyrics_for(song):
+    """The song's timed lyrics, if made already; else start making them for the next loop."""
+    path = song.with_suffix(".lyrics.json")
+    if path.exists():
+        try:
+            return json.loads(path.read_text(encoding="utf-8"))
+        except ValueError:
+            return None
+    flag = song.with_suffix(".lyrics.making")
+    if not flag.exists():
+        flag.write_text(time.ctime())
+        log(f"making the lyrics of {song.name} in the background (a few minutes)")
+        subprocess.Popen([sys.executable.replace("pythonw", "python"), str(LYRICS_TOOL), str(song)],
+                         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    return None
 
 
 def beat_u8():
@@ -205,8 +259,11 @@ def show(args):
             song = Path(args.song) if args.song else find_song()
             if song:
                 title = args.title or ("LOVE ME NOT" if SONG.search(song.stem) else song.stem[:38])
-                log(f"playing {song.name}")
+                lines = None if args.no_lyrics else lyrics_for(song)
+                log(f"playing {song.name}" + (f" with {len(lines)} lyric lines" if lines else ""))
                 data = music_u8(song)
+                if lines:
+                    data = with_lyrics(data, lines)
             else:
                 title = "MASOUD BEAT"
                 if beat is None:
@@ -214,7 +271,7 @@ def show(args):
                     beat = beat_u8()
                 data = beat
             set_title(port, title)
-            ms.stream(port, data)
+            ms.stream(port, data, raw=True)
             if args.once:
                 break
     except KeyboardInterrupt:
@@ -239,6 +296,7 @@ def main():
     ap.add_argument("--once", action="store_true", help="play once instead of looping")
     ap.add_argument("--keep", action="store_true", help="leave the show on the screen afterwards")
     ap.add_argument("--talk-after", action="store_true", help="start his talker afterwards")
+    ap.add_argument("--no-lyrics", action="store_true", help="no karaoke lines on the screen")
     ap.add_argument("--beat-wav", help="write his beat to this WAV (16-bit, 8 kHz) and stop")
     ap.add_argument("--stop", action="store_true", help="show off, face back")
     args = ap.parse_args()

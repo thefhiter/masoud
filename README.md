@@ -204,7 +204,20 @@ It checks Downloads, Music and Desktop for a file named *love me not* before eve
 From Serial: `v` starts the show, `f` brings his face back, `0x02 title \n` sets the song name.
 It runs at 28 to 38 fps on the board (push 18 to 26 ms at 16 MHz SPI, effects 2 to 8 ms).
 
-`tools/show_preview.cpp` runs the same `show.h` on a PC with a fake song, and
+**Karaoke.** A song can carry its lyrics onto the screen: the current line at the bottom, each
+word turning pink as it is sung. `tools/masoud_lyrics.py song.mp3` writes `song.lyrics.json`
+next to the song (lines and word times). It uses YouTube captions saved by yt-dlp when there are
+any, else faster-whisper with word timestamps: large-v3-turbo once fetched with `--fetch-model`, else small.
+`masoud_show.py` weaves the lyrics into the music stream as text records. Audio bytes are never 0,
+so `0x00 kind len text` is a record, with kind L = line, W = words sung, C = clear, T = title.
+The board stamps each record with the sample it arrived at and shows it when the speaker reaches
+that sample. Measured on the board: 9 of 9 lines on time within 0.04 s, 0 dropouts.
+On this PC the music, lyrics and Whisper models live on `D:\masoud` (C: is full).
+Lyrics belong to the song's authors, so they stay next to the song and are not in this repo.
+
+<img src="docs/masoud-show-karaoke.png" alt="Karaoke lines over the show scenes, sung words in pink">
+
+`tools/show_preview.cpp` runs the same `show.h` on a PC with a fake song (`--lyrics` adds made-up karaoke lines), and
 `tools/show_sheet.py` makes the pictures above:
 
 ```sh

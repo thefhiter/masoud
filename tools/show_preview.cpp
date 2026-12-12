@@ -2,7 +2,7 @@
 //
 //   python -m ziglang cc -x c++ -std=c++17 -O2 -fno-exceptions -fno-rtti -fno-threadsafe-statics
 //       -DSHOW_PREVIEW -Itools -Itools/shim tools/show_preview.cpp -o show_preview.exe
-//   show_preview.exe out_dir [--quiet]       (--quiet: no music, the 116 BPM stand-in pulse)
+//   show_preview.exe out_dir [--quiet] [--lyrics]   (--quiet: no music; --lyrics: made-up karaoke lines)
 //
 // Runs the whole loop of scenes at 30 fps and writes out_dir/frames.raw:
 // every 3rd frame (10 fps) as 160x128 RGB565, plus out_dir/index.txt with
@@ -11,7 +11,7 @@
 
 int main(int argc, char **argv) {
   if (argc < 2) { fprintf(stderr, "usage: show_preview out_dir [--quiet]\n"); return 1; }
-  if (argc > 2 && !strcmp(argv[2], "--quiet")) previewMusic = false;
+  if (argc > 2 && !strcmp(argv[2], "--quiet")) previewMusic = false;   // --lyrics: karaoke lines too
   char path[512];
   snprintf(path, sizeof path, "%s/frames.raw", argv[1]);
   FILE *raw = fopen(path, "wb");
@@ -24,8 +24,14 @@ int main(int argc, char **argv) {
   float total = 0;
   for (int s = 0; s < show::SCENES; s++) total += show::LEN[s];
   int frames = (int)(total * 30) + 30, kept = 0;
+  // Karaoke check with made-up lines (--lyrics): a line every 3 s, a word every 0.4 s.
+  static const char *LINES[] = {"Masoud sings along with every song", "every word lights up in pink",
+                                "kol nhar mas3oud, every day a lucky one"};
+  bool lyrics = argc > 2 && !strcmp(argv[argc - 1], "--lyrics");
   for (int f = 0; f < frames; f++) {
     previewMs += 33;
+    if (lyrics && f % 90 == 0) show::cue('L', LINES[f / 90 % 3]);
+    if (lyrics && f % 90 % 12 == 0) { char n[4]; snprintf(n, sizeof n, "%d", f % 90 / 12 + 1); show::cue('W', n); }
     show::frame(1 / 30.0f, face);
     if (f % 3) continue;
     fwrite(show::fb, 2, show::N, raw);
