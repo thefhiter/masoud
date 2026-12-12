@@ -30,6 +30,7 @@
 #include <math.h>
 #include "emo_face.h"
 #include "show_font.h"
+#include "ink_font.h"
 
 namespace show {
 
@@ -508,49 +509,192 @@ static void transition() {
   if (sceneT < 0.12f) for (int i = 0; i < N; i++) fb[i] = mix(fb[i], WHITE, (int)((1 - sceneT / 0.12f) * 200));
 }
 
-// The current lyric line at the bottom, wrapped to 3 lines over a dark band,
-// sung words in pink. A new line slides up into place.
-static void drawLyric() {
-  if (!lyric[0]) return;
-  lyricAge += DT;
-  const char *wp[16];
-  uint8_t wl[16];
-  int ww[16], nw = 0;
-  for (const char *p = lyric; *p && nw < 16;) {
-    while (*p == ' ') p++;
-    if (!*p) break;
-    const char *q = p;
-    int w = 0;
-    while (*q && *q != ' ') w += glyph(*q++).advance;
-    wp[nw] = p; wl[nw] = q - p; ww[nw] = w; nw++;
-    p = q;
+// ---- kinetic lyrics -------------------------------------------------------------------
+// While a lyric line is on, it takes the whole screen like a lyric video: the words come in
+// one by one as they are sung, in a marker font (Segoe Print Bold), each line in one of four
+// layouts. POP: one huge word at a time. STACK: a word per row, each row as big as it fits.
+// TILT: the line as a tilted block. SCATTER: words thrown around the screen at angles.
+// Paper and ink change every line; the first pair is a nod to a cyan OLED.
+
+enum KStyle : uint8_t { POP, STACK, TILT, SCATTER };
+struct KWord { char text[20]; int16_t w; float x, y, scale, angle, born; };
+static KWord kw[16];
+static uint8_t kwN = 0, kStyle = POP, kPal = 0, kShown = 0;
+static uint32_t kLines = 0;
+static float kAge = 0;
+static uint8_t inkMask[256 * 32];
+static const uint16_t PAPER[4] = {rgb(140, 245, 255), NIGHT, YELLOW, rgb(26, 8, 30)};
+static const uint16_t INKC[4] = {BLACK, CYAN, NIGHT, PINK};
+
+static const inkfont::Glyph &inkGlyph(char c) { if (c < 32 || c > 126) c = '?'; return inkfont::GLYPHS[c - 32]; }
+static int inkW(const char *s) { int w = 0; for (; *s; s++) w += inkGlyph(*s).advance; return w > 256 ? 256 : w; }
+
+// A word into the 1-byte-per-pixel mask (256 x 32), at the font's own size.
+static int inkRender(const char *s) {
+  int w = inkW(s);
+  for (int y = 0; y < inkfont::HEIGHT; y++) memset(inkMask + y * 256, 0, w);
+  for (int x = 0; *s; s++) {
+    const inkfont::Glyph &g = inkGlyph(*s);
+    for (int i = 0; i < g.width && x + i < 256; i++) {
+      uint32_t bits = inkfont::COLS[g.start + i];
+      for (int y = 0; bits; y++, bits >>= 1) if (bits & 1) inkMask[y * 256 + x + i] = 1;
+    }
+    x += g.advance;
   }
-  const int space = glyph(' ').advance, lh = 14;
-  int first[4], width[4], nl = 0, cur = -1;
-  for (int i = 0; i < nw; i++) {
-    if (cur >= 0 && cur + space + ww[i] <= W - 6) { cur += space + ww[i]; continue; }
-    if (nl == 3) { nw = i; break; }                    // a 4th line would not fit: cut it
-    if (nl) width[nl - 1] = cur;
-    first[nl++] = i;
-    cur = ww[i];
-  }
-  if (!nl) return;
-  width[nl - 1] = cur;
-  first[nl] = nw;
-  int y0 = H - nl * lh - 2 + (lyricAge < 0.15f ? (int)((0.15f - lyricAge) / 0.15f * 10) : 0);
-  for (int i = (y0 - 3 < 0 ? 0 : y0 - 3) * W; i < N; i++) fb[i] = scale(fb[i], 64);
-  char word[64];
-  for (int l = 0; l < nl; l++) {
-    int x = (W - width[l]) / 2, y = y0 + l * lh;
-    for (int i = first[l]; i < first[l + 1]; i++) {
-      memcpy(word, wp[i], wl[i]);
-      word[wl[i]] = 0;
-      bool on = sung != 255 && i < sung, now = on && i == sung - 1;
-      uint16_t col = sung == 255 ? LIME : on ? (now ? mix(PINK, WHITE, (int)(F.beatEnv * 120)) : PINK) : LIME;
-      textShadow(word, x, y - (now && F.beatEnv > 0.5f ? 1 : 0), 1, col, BLACK);
-      x += ww[i] + space;
+  return w;
+}
+
+// The mask scaled by sc and turned by ang (radians) around its center, onto (cx, cy).
+static void inkDraw(int w, float cx, float cy, float sc, float ang, uint16_t col) {
+  const int h = inkfont::HEIGHT;
+  float c = cosf(ang), sn = sinf(ang), inv = 1.0f / sc;
+  float hw = w * sc * 0.5f, hh = h * sc * 0.5f, r = sqrtf(hw * hw + hh * hh) + 1;
+  int x0 = (int)(cx - r), x1 = (int)(cx + r), y0 = (int)(cy - r), y1 = (int)(cy + r);
+  if (x0 < 0) x0 = 0;
+  if (y0 < 0) y0 = 0;
+  if (x1 > W - 1) x1 = W - 1;
+  if (y1 > H - 1) y1 = H - 1;
+  for (int y = y0; y <= y1; y++) {
+    float dy = y - cy;
+    for (int x = x0; x <= x1; x++) {
+      float dx = x - cx;
+      float u = (dx * c + dy * sn) * inv + w * 0.5f, v = (-dx * sn + dy * c) * inv + h * 0.5f;
+      if (u < 0 || v < 0) continue;
+      int ui = (int)u, vi = (int)v;
+      if (ui < w && vi < h && inkMask[vi * 256 + ui]) fb[y * W + x] = col;
     }
   }
+}
+
+// Words packed into rows no wider than maxW (font px); each row scaled to fill the screen width
+// (up to cap), all shrunk together if the block is too tall. align: 0 center, 1 left, 2 right.
+static void kRows(int maxW, float cap, int align, float jitter) {
+  const int sp = inkGlyph(' ').advance;
+  const float lh = 25;                       // a written line, in font px (the 32 px cell has air)
+  int first[17], rw[16], nr = 0, cur = -1;
+  for (int i = 0; i < kwN; i++) {
+    if (cur >= 0 && cur + sp + kw[i].w <= maxW) { cur += sp + kw[i].w; continue; }
+    if (nr) rw[nr - 1] = cur;
+    first[nr++] = i;
+    cur = kw[i].w;
+  }
+  rw[nr - 1] = cur;
+  first[nr] = kwN;
+  float sc[16], total = 0;
+  for (int r = 0; r < nr; r++) { sc[r] = fminf(cap, 150.0f / rw[r]); total += lh * sc[r]; }
+  float k = total > 122 ? 122 / total : 1, y = CY - total * k / 2;
+  for (int r = 0; r < nr; r++) {
+    float s = sc[r] * k, px = rw[r] * s;
+    float x = align == 1 ? 5 : align == 2 ? W - 5 - px : (W - px) / 2, yc = y + lh * s / 2;
+    for (int i = first[r]; i < first[r + 1]; i++) {
+      kw[i].scale = s;
+      kw[i].x = x + kw[i].w * s / 2;
+      kw[i].y = yc;
+      kw[i].angle = frand(-jitter, jitter);
+      x += (kw[i].w + sp) * s;
+    }
+    y += lh * s;
+  }
+}
+
+// Half the width and height of a word's box once scaled and turned.
+static void kExtent(const KWord &k, float &ex, float &ey) {
+  float c = fabsf(cosf(k.angle)), sn = fabsf(sinf(k.angle)), w = k.w * k.scale, h = 25 * k.scale;
+  ex = (w * c + h * sn) / 2;
+  ey = (w * sn + h * c) / 2;
+}
+
+// Shrink the whole block toward the center until every word is on the screen.
+static void kFit() {
+  float fx = 1, fy = 1;
+  for (int i = 0; i < kwN; i++) {
+    float ex, ey;
+    kExtent(kw[i], ex, ey);
+    float dx = fabsf(kw[i].x - CX) + ex, dy = fabsf(kw[i].y - CY) + ey;
+    if (dx > W / 2 - 3) fx = fminf(fx, (W / 2 - 3) / dx);
+    if (dy > H / 2 - 3) fy = fminf(fy, (H / 2 - 3) / dy);
+  }
+  float f = fminf(fx, fy);
+  if (f >= 1) return;
+  for (int i = 0; i < kwN; i++) {
+    kw[i].scale *= f;
+    kw[i].x = CX + (kw[i].x - CX) * f;
+    kw[i].y = CY + (kw[i].y - CY) * f;
+  }
+}
+
+static void kLayout(const char *line) {
+  kwN = 0;
+  int total = 0;
+  for (const char *p = line; *p && kwN < 16;) {
+    while (*p == ' ') p++;
+    if (!*p) break;
+    KWord &k = kw[kwN];
+    int n = 0;
+    while (*p && *p != ' ') { if (n < (int)sizeof k.text - 1) k.text[n++] = toupper((unsigned char)*p); p++; }
+    k.text[n] = 0;
+    k.w = inkW(k.text);
+    total += k.w;
+    kwN++;
+  }
+  kLines++;
+  kPal = kLines % 4;
+  static const uint8_t cycle[6] = {STACK, TILT, SCATTER, POP, STACK, TILT};
+  kStyle = kwN <= 2 ? POP : cycle[kLines % 6];
+  if (kStyle == POP && kwN > 5) kStyle = TILT;
+  if (kStyle == SCATTER && kwN > 9) kStyle = STACK;
+  if (kStyle == POP) {
+    for (int i = 0; i < kwN; i++) {
+      kw[i].scale = fminf(4.0f, fminf(148.0f / kw[i].w, 100.0f / 25));
+      kw[i].x = CX + frand(-5, 5); kw[i].y = CY + frand(-5, 5); kw[i].angle = frand(-0.08f, 0.08f);
+    }
+  } else if (kStyle == STACK) {
+    kRows(kwN <= 6 ? 1 : total / 4 + 1, 3.0f, kLines % 3, 0.05f);
+  } else if (kStyle == TILT) {
+    int widest = 0;
+    for (int i = 0; i < kwN; i++) if (kw[i].w > widest) widest = kw[i].w;
+    kRows(total / 2 > widest ? total / 2 : widest, 2.4f, 0, 0);
+    float a = (kLines & 1 ? 1 : -1) * frand(0.10f, 0.2f), c = cosf(a), sn = sinf(a);
+    for (int i = 0; i < kwN; i++) {
+      float dx = kw[i].x - CX, dy = kw[i].y - CY;
+      kw[i].x = CX + dx * c - dy * sn; kw[i].y = CY + dx * sn + dy * c;
+      kw[i].scale *= 0.92f; kw[i].angle = a;
+    }
+  } else {                                     // SCATTER: a word per cell of a 3 x 3 grid, cells shuffled
+    uint8_t cell[9] = {0, 1, 2, 3, 4, 5, 6, 7, 8};
+    for (int i = 8; i > 0; i--) { int j = rnd() % (i + 1); uint8_t t = cell[i]; cell[i] = cell[j]; cell[j] = t; }
+    for (int i = 0; i < kwN; i++) {            // each word fits its own 53 x 42 cell, turned
+      int cx = cell[i] % 3, cy = cell[i] / 3;
+      KWord &k = kw[i];
+      k.angle = frand(-0.4f, 0.4f);
+      float c = fabsf(cosf(k.angle)), sn = fabsf(sinf(k.angle));
+      float fit = fminf(52.0f / (k.w * c + 25 * sn), 40.0f / (k.w * sn + 25 * c));
+      k.scale = fminf(frand(1.0f, 1.8f), fit);
+      float ex, ey;
+      kExtent(k, ex, ey);
+      float mx = 26.5f - ex, my = 21 - ey;      // room left in the cell to wander
+      k.x = 26.5f + cx * 53 + (mx > 0 ? frand(-mx, mx) : 0);
+      k.y = 22 + cy * 42 + (my > 0 ? frand(-my, my) : 0);
+    }
+  }
+  kFit();
+  kAge = 0; kShown = 0;
+}
+
+static void fxKinetic() {
+  uint16_t paper = PAPER[kPal], ink = INKC[kPal];
+  if (kAge < 0.05f) { uint16_t t = paper; paper = ink; ink = t; }   // a one-frame cut flash on each new line
+  fill(paper);
+  int shown = sung == 255 ? kwN : sung < kwN ? sung : kwN;
+  if (sung == 255 && kStyle == POP) shown = (int)(kAge / 0.35f) % (kwN ? kwN : 1) + 1;
+  while (kShown < shown) kw[kShown++].born = kAge;
+  for (int i = kStyle == POP ? (shown ? shown - 1 : 0) : 0; i < shown; i++) {
+    float a = kAge - kw[i].born, pop = a < 0.14f ? 1.35f - 0.35f * (a / 0.14f) : 1.0f;
+    float shake = i == shown - 1 ? F.beatEnv * 1.6f : 0;
+    inkDraw(inkRender(kw[i].text), kw[i].x + frand(-shake, shake), kw[i].y + frand(-shake, shake),
+            kw[i].scale * pop, kw[i].angle, ink);
+  }
+  if (kStyle == POP) heart(W - 15, 14, 6 * (1 + 0.35f * F.beatEnv), ink);
 }
 
 static void cue(char kind, const char *s) {
@@ -558,6 +702,7 @@ static void cue(char kind, const char *s) {
     strncpy(lyric, s, sizeof lyric - 1);
     lyric[sizeof lyric - 1] = 0;
     sung = 0; lyricAge = 0; lyricsMode = true;
+    kLayout(lyric);
   } else if (kind == 'W') sung = (uint8_t)atoi(s);
   else if (kind == 'C') lyric[0] = 0;
   else if (kind == 'T') setTitle(s);
@@ -613,6 +758,11 @@ static void frame(float dt, emo::Face &face) {
   DT = dt; T += dt; sceneT += dt;
   if (sceneT >= LEN[scene]) enter((scene + 1) % SCENES);
   analyze();
+  if (lyric[0]) {                       // a lyric line is on: it gets the whole screen
+    kAge += dt;
+    fxKinetic();
+    return;
+  }
   switch (scene) {
     case TITLE: fxTitle(sceneT); break;
     case PLASMA: fxPlasma(sceneT); break;
@@ -626,7 +776,6 @@ static void frame(float dt, emo::Face &face) {
     default: fxScroller(sceneT); break;
   }
   transition();
-  drawLyric();
 }
 
 static const char *sceneName() {

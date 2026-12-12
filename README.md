@@ -204,8 +204,18 @@ It checks Downloads, Music and Desktop for a file named *love me not* before eve
 From Serial: `v` starts the show, `f` brings his face back, `0x02 title \n` sets the song name.
 It runs at 28 to 38 fps on the board (push 18 to 26 ms at 16 MHz SPI, effects 2 to 8 ms).
 
-**Karaoke.** A song can carry its lyrics onto the screen: the current line at the bottom, each
-word turning pink as it is sung. `tools/masoud_lyrics.py song.mp3` writes `song.lyrics.json`
+**Kinetic lyrics.** A song can carry its lyrics onto the screen like a lyric video. While a line is
+sung it takes the whole screen in a marker font (Segoe Print Bold, `ink_font.h`), and each word
+pops in when it is sung. Every line gets one of four layouts:
+- **POP**: one huge word at a time.
+- **STACK**: a word per row, each row as big as it fits.
+- **TILT**: the line as a tilted block.
+- **SCATTER**: words thrown into a shuffled 3x3 grid at angles.
+
+The paper and ink colors change every line. The first pair, black on light cyan, is a nod to the
+1.3" OLED lyric reels that inspired it. Each line starts with a one-frame inverted flash, the newest
+word shakes on the beat, and blocks shrink until every word fits. Between lines, the effect
+scenes play. `tools/masoud_lyrics.py song.mp3` writes `song.lyrics.json`
 next to the song (lines and word times). It uses YouTube captions saved by yt-dlp when there are
 any, else faster-whisper with word timestamps: large-v3-turbo once fetched with `--fetch-model`, else small.
 `masoud_show.py` weaves the lyrics into the music stream as text records. Audio bytes are never 0,
@@ -214,10 +224,12 @@ The board stamps each record with the sample it arrived at and shows it when the
 that sample. Measured on the board: 9 of 9 lines on time within 0.04 s, 0 dropouts.
 On this PC the music, lyrics and Whisper models live on `D:\masoud` (C: is full).
 Lyrics belong to the song's authors, so they stay next to the song and are not in this repo.
+Use large-v3-turbo when you can. On the test song, the small model invented 6 words in the
+instrumental intro (the hint prompt leaked in), while large-v3-turbo started on the first sung word.
 
-<img src="docs/masoud-show-karaoke.png" alt="Karaoke lines over the show scenes, sung words in pink">
+<img src="docs/masoud-show-lyrics.png" alt="Kinetic lyrics with made-up test lines: stacked, tilted, scattered and one-word layouts in cyan, yellow, night and plum">
 
-`tools/show_preview.cpp` runs the same `show.h` on a PC with a fake song (`--lyrics` adds made-up karaoke lines), and
+`tools/show_preview.cpp` runs the same `show.h` on a PC with a fake song (`--lyrics` adds made-up test lines), and
 `tools/show_sheet.py` makes the pictures above:
 
 ```sh

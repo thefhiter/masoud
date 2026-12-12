@@ -20,6 +20,8 @@ ap.add_argument("--size", type=int, default=14)
 ap.add_argument("--height", type=int, default=13, help="cell height in pixels (max 16)")
 ap.add_argument("--out", default=str(ROOT / "firmware" / "masoud_esp32" / "show_font.h"))
 ap.add_argument("--preview")
+ap.add_argument("--name", default="showfont", help="C++ namespace (inkfont for the lyrics font)")
+ap.add_argument("--glyph-gap", type=int, default=1, help="empty columns after each glyph")
 args = ap.parse_args()
 
 font = ImageFont.truetype(args.font, args.size)
@@ -35,7 +37,7 @@ base_y = (args.height - cap) // 2 + cap     # baseline row: caps centered in the
 glyphs, cols = [], []
 for code in range(32, 127):
     ch = chr(code)
-    img = Image.new("L", (40, args.height), 0)
+    img = Image.new("L", (80, args.height), 0)
     d = ImageDraw.Draw(img)
     d.text((2, base_y), ch, font=font, fill=255, anchor="ls")
     bits = img.point(lambda v: 255 if v > 120 else 0)
@@ -49,30 +51,31 @@ for code in range(32, 127):
     px = bits.load()
     for x in range(x0, x1):
         cols.append(sum(1 << y for y in range(args.height) if px[x, y]))
-    glyphs.append((start, x1 - x0, x1 - x0 + 1))   # tight spacing: one empty column after each glyph
+    glyphs.append((start, x1 - x0, x1 - x0 + args.glyph_gap))   # tight spacing
 
+ctype, digits = ("uint16_t", 4) if args.height <= 16 else ("uint32_t", 8)
 lines = [
     "// Bitmap font for the screen show, made by tools/make_show_font.py",
     f"// from {Path(args.font).name} {args.weight} {args.size} px. Printable ASCII 32..126.",
-    "// Each glyph: columns of uint16 (bit 0 = top row), width, advance.",
+    f"// Each glyph: columns of {ctype} (bit 0 = top row), width, advance.",
     "#pragma once",
     "#include <stdint.h>",
-    "namespace showfont {",
+    f"namespace {args.name} {{",
     f"const uint8_t HEIGHT = {args.height};",
     "struct Glyph { uint16_t start; uint8_t width, advance; };",
-    "const uint16_t COLS[] = {",
+    f"const {ctype} COLS[] = {{",
 ]
-for i in range(0, len(cols), 16):
-    lines.append("  " + ", ".join(f"0x{c:04X}" for c in cols[i:i + 16]) + ",")
+for i in range(0, len(cols), 12):
+    lines.append("  " + ", ".join(f"0x{c:0{digits}X}" for c in cols[i:i + 12]) + ",")
 lines += ["};", "const Glyph GLYPHS[95] = {"]
 for code, (s, w, a) in zip(range(32, 127), glyphs):
     lines.append(f"  {{{s}, {w}, {a}}},  // {chr(code) if code != 92 else 'backslash'}")
-lines += ["};", "}  // namespace showfont", ""]
+lines += ["};", f"}}  // namespace {args.name}", ""]
 Path(args.out).write_text("\n".join(lines), encoding="ascii")
-print(f"wrote {args.out}: {len(cols)} columns, {len(cols) * 2 + 95 * 4} bytes")
+print(f"wrote {args.out}: {len(cols)} columns, {len(cols) * (2 if ctype == 'uint16_t' else 4) + 95 * 4} bytes")
 
 if args.preview:
-    text = "MASOUD OS  LOVE ME NOT  Kol nhar, mas3oud! 0123456789 ?!.,:*<3"
+    text = "MASOUD OS  LOVE ME NOT  YOU'RE HOLDING ME TIGHT? Kol nhar, mas3oud!"
     w = sum(glyphs[ord(c) - 32][2] for c in text)
     img = Image.new("L", (w + 4, args.height + 4), 0)
     px, x = img.load(), 2

@@ -24,14 +24,17 @@ int main(int argc, char **argv) {
   float total = 0;
   for (int s = 0; s < show::SCENES; s++) total += show::LEN[s];
   int frames = (int)(total * 30) + 30, kept = 0;
-  // Karaoke check with made-up lines (--lyrics): a line every 3 s, a word every 0.4 s.
-  static const char *LINES[] = {"Masoud sings along with every song", "every word lights up in pink",
-                                "kol nhar mas3oud, every day a lucky one"};
+  // Kinetic lyrics check with made-up lines (--lyrics): a line every 3 s, a word every 0.33 s,
+  // lengths from 1 to 8 words so every layout shows up.
+  static const char *LINES[] = {"Masoud sings along", "every word lands right on the beat", "kol nhar mas3oud!",
+                                "tiny screen, big heart", "OH", "dance with me under the desk lamp tonight",
+                                "BUT", "lucky, lucky me"};
+  const int NL = sizeof LINES / sizeof LINES[0];
   bool lyrics = argc > 2 && !strcmp(argv[argc - 1], "--lyrics");
   for (int f = 0; f < frames; f++) {
     previewMs += 33;
-    if (lyrics && f % 90 == 0) show::cue('L', LINES[f / 90 % 3]);
-    if (lyrics && f % 90 % 12 == 0) { char n[4]; snprintf(n, sizeof n, "%d", f % 90 / 12 + 1); show::cue('W', n); }
+    if (lyrics && f % 90 == 0) show::cue('L', LINES[f / 90 % NL]);
+    if (lyrics && f % 90 % 10 == 0) { char n[4]; snprintf(n, sizeof n, "%d", f % 90 / 10 + 1); show::cue('W', n); }
     show::frame(1 / 30.0f, face);
     if (f % 3) continue;
     fwrite(show::fb, 2, show::N, raw);
