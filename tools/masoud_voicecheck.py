@@ -5,7 +5,7 @@
     python tools/masoud_voicecheck.py --lines his          # his own Derja lines (masoud_live.py)
 
 Each line is spoken by each candidate voice, put through exactly what his speaker gets
-(masoud_say.to_u8: pitch, 300-3400 Hz, squashed loud, 8 kHz 8-bit), then written back by
+(masoud_say.render, format v2: 16 kHz mu-law, 150-7000 Hz, gently compressed), then written back by
 Whisper large-v3-turbo. The fewer letters Whisper gets wrong, the clearer the line came out.
 Lines and words that come back wrong are the ones to teach him (masoud_derja.py --teach,
 or "Teach him a word" on the chat page) and to check by ear.
@@ -76,15 +76,11 @@ def render(lines, out):
                     with tempfile.TemporaryDirectory() as tmp:
                         mp3 = Path(tmp) / "say.mp3"
                         ms.tts(dj.spoken(line), voice, mp3)
-                        data = ms.to_u8(mp3, pitch)
+                        data = ms.render(mp3, pitch, fmt="v2")
                 except Exception as e:                  # e.g. Remy no longer reads Arabic: no audio at all
                     print(f"  {name}: no audio for line {i + 1} ({type(e).__name__})", flush=True)
                     continue
-                with wave.open(str(wav), "wb") as w:
-                    w.setnchannels(1)
-                    w.setsampwidth(1)
-                    w.setframerate(ms.RATE)
-                    w.writeframes(data)
+                ms.write_wav(data, wav, "v2")
             jobs.append({"i": i, "voice": name, "ref": line, "wav": str(wav)})
     (out / "jobs.json").write_text(json.dumps(jobs, ensure_ascii=False), encoding="utf-8")
     return out / "jobs.json"

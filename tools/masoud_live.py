@@ -136,6 +136,7 @@ def speakable(text):
 
 AR_VOICE = ms.AR_VOICE                       # Arabic letters: the Tunisian voice (--ar-voice changes it)
 AR_PITCH = 1.0       # no robot pitch-up for Derja: Whisper misheard 12.5% of letters with it, 6.7% without
+FMT = "v2"           # the sound format his firmware plays (set when he is found: 16 kHz mu-law, or v1)
 ARABIC = re.compile("[\u0600-\u06FF]")
 # How each mood sounds: the voice's own speed and pitch (it follows them: calm 110 Hz, happy 132 Hz
 # and 10% quicker, sad 96 Hz and 20% slower), then the loudness after his squash-loud processing
@@ -164,17 +165,14 @@ def voice_clip(text, voice, pitch, cache=True, mood="n", raw=False):
         if not raw:
             text = dj.spoken(text)
     text = speakable(text)
-    key = hashlib.sha1(f"v4|{voice}|{pitch}|{mood}|{text}".encode()).hexdigest()[:16]   # v4: moods
+    key = hashlib.sha1(f"v5|{FMT}|{voice}|{pitch}|{mood}|{text}".encode()).hexdigest()[:16]   # v5: formats
     path = CACHE / f"{key}.u8"
     if path.exists():
         return path.read_bytes()
     with tempfile.TemporaryDirectory() as tmp:
         mp3 = Path(tmp) / "say.mp3"
         ms.tts(text, voice, mp3, rate=rate, pitch=ppitch)
-        data = ms.to_u8(mp3, pitch, extra=fx)
-    if gain != 1.0:
-        a = 128 + (np.frombuffer(data, np.uint8).astype(np.float32) - 128) * gain
-        data = np.clip(a, 1, 255).astype(np.uint8).tobytes()
+        data = ms.render(mp3, pitch, extra=fx, gain=gain, fmt=FMT)
     if cache:
         CACHE.mkdir(parents=True, exist_ok=True)
         path.write_bytes(data)
@@ -679,7 +677,9 @@ def live(args):
             time.sleep(5)
             continue
         hub.port = port.port
-        say_print(f"Masoud found on {port.port}." + (" Type to him here, or use the chat page." if interactive else ""))
+        global FMT
+        FMT = getattr(port, "fmt", "v1")
+        say_print(f"Masoud found on {port.port} (sound {FMT}: {ms.FORMATS[FMT][0]} Hz {ms.FORMATS[FMT][1]})." + (" Type to him here, or use the chat page." if interactive else ""))
         while not hub.todo.empty():          # nothing stale from while he was away
             hub.todo.get_nowait()
         if hub.chatty:

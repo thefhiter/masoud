@@ -1,6 +1,8 @@
-// Masoud's voice on the ESP32: 8-bit audio as PWM on GPIO25.
-// Same sound engine and same PC protocol as the Uno version, so
-// tools/masoud_say.py and tools/masoud_live.py work unchanged.
+// Masoud's voice on the ESP32: 16 kHz mu-law audio, played as 10-bit PWM on GPIO25.
+// Format "v2" (tools/masoud_say.py FORMATS): the PC sends G.711 mu-law bytes at 16 kHz over
+// 921600 baud; a 256-entry table turns each into a 16-bit sample. Twice the bandwidth of the
+// first 8 kHz 8-bit version (the "s", "sh", "f" come back), about 13 bits of quality from
+// 8-bit codes, and no need to squash his voice: it sounds like a person, not a phone.
 //
 // Wiring without an amp (one resistor, start here):
 //   GPIO25 --[100 ohm]-- speaker wire 1,  speaker wire 2 -- GND
@@ -11,13 +13,13 @@
 // The output rests at 0 V when quiet and fades up to mid level around each
 // sound, so no current flows through a direct speaker in silence, no pop.
 //
-//   LEDC     8-bit PWM on GPIO25 at 312.5 kHz (80 MHz / 256), far above hearing
-//   timer    8 kHz sample interrupt, writes the next sample as the duty
+//   LEDC     10-bit PWM on GPIO25 at 78.125 kHz (80 MHz / 1024), far above hearing
+//   timer    16 kHz sample interrupt, writes the next sample as the duty
 //
 // Two sources, the stream wins:
 //   * chirps synthesized right here, one per mood (no PC needed)
 //   * speech streamed from the PC over USB serial (tools/masoud_say.py),
-//     with credit flow control at 115200 baud: the PC sends 0x01, the robot
+//     with credit flow control at 921600 baud: the PC sends 0x01, the robot
 //     answers OK:START and one 0x06 credit per free CHUNK; the PC sends
 //     exactly CHUNK bytes per credit. A 250 ms gap ends the stream
 //     (OK:IDLE:<underruns>).
@@ -37,12 +39,12 @@
 
 namespace audio {
 
-const uint16_t RATE = 8000;
-const uint16_t RING = 2048;             // 256 ms of speech: the ESP32 has the RAM the Uno lacked
+const uint16_t RATE = 16000;
+const uint16_t RING = 8192;             // 512 ms of sound: the ESP32 has the RAM the Uno lacked
 const uint8_t CHUNK = 32;
 const uint8_t CREDIT = 0x06;
 const uint8_t START = 0x01;             // byte that switches serial into stream mode
-const uint16_t IDLE_MS = 250, GRACE_MS = 4000, PREBUFFER = 160;
+const uint16_t IDLE_MS = 250, GRACE_MS = 4000, PREBUFFER = 800;   // 50 ms before it starts
 
 // ---- synthesized chirps -----------------------------------------------------
 
@@ -74,8 +76,10 @@ static uint8_t ring[RING];
 static volatile uint16_t head = 0, tail = 0, underruns = 0;
 static volatile uint16_t dry = 0;        // empty-buffer samples not yet known to be a real gap
 static volatile bool playing = false, feeding = false;
-static volatile uint8_t last = 128, peak = 0;
-static volatile uint8_t bias = 0;            // 0 when quiet, ramps to 128 while sounding
+static volatile int16_t last = 0;            // the last streamed sample (held through a gap)
+static volatile uint8_t peak = 0;
+static volatile uint16_t bias = 0;           // 0 when quiet, ramps to 512 (mid PWM) while sounding
+static int16_t ULAW[256];                    // mu-law code -> 16-bit sample
 static volatile uint8_t hist[256];           // the last 256 samples played: the screen show's spectrum
 static volatile uint8_t histPos = 0;
 
@@ -87,7 +91,7 @@ static volatile uint8_t wave = REST, vol = 0;
 
 static volatile bool streaming = false;   // read by the sample interrupt
 static bool gotData = false;
-static uint8_t outstanding = 0;
+static uint16_t outstanding = 0;
 static uint16_t rxSinceCredit = 0;
 static uint32_t lastAudio = 0;
 static hw_timer_t *timer = nullptr;
@@ -111,8 +115,8 @@ static void nextNote() {
   song = song + 1;
   left = (uint32_t)n.ms * RATE / 1000; done = 0;
   wave = n.wave; vol = n.vol;
-  inc = (uint32_t)n.f0 * 2097UL;               // 2^24 / 8000 per Hz
-  dinc = ((int32_t)n.f1 - (int32_t)n.f0) * 2097L / (int32_t)(left ? left : 1);
+  inc = (uint32_t)n.f0 * 1049UL;               // 2^24 / 16000 per Hz
+  dinc = ((int32_t)n.f1 - (int32_t)n.f0) * 1049L / (int32_t)(left ? left : 1);
 }
 
 static inline uint8_t synth() {
@@ -128,33 +132,38 @@ static inline uint8_t synth() {
 
 static void ARDUINO_ISR_ATTR onSample() {
   portENTER_CRITICAL_ISR(&mux);
-  uint8_t s;
+  int16_t v;                                 // this sample, 16-bit
   if (playing) {
     uint16_t t = tail;
-    if (head != t) { s = ring[t]; tail = t + 1 == RING ? 0 : t + 1; last = s; played++; }
-    else { s = last; if (feeding) dry++; }   // hold the level: a jump would click
+    if (head != t) { v = ULAW[ring[t]]; tail = t + 1 == RING ? 0 : t + 1; last = v; played++; }
+    else { v = last; if (feeding) dry++; }   // hold the level: a jump would click
   } else {
-    s = synth();
+    v = ((int16_t)synth() - 128) << 8;
   }
-  hist[histPos++] = s;
-  uint8_t d = s > 128 ? s - 128 : 128 - s;
+  hist[histPos++] = (uint8_t)((v >> 8) + 128);
+  uint8_t d = (v < 0 ? -v : v) >> 8;
   if (d > peak) peak = d;
   // rest at 0 V in silence (no DC through a speaker wired straight to the pin),
-  // ramp to the 128 midpoint over 16 ms around a sound so there is no click
-  if (playing || streaming || song || left) { if (bias < 128) bias++; }
-  else if (bias) bias--;
-  int16_t out = (int16_t)s - 128 + bias;
+  // ramp to the midpoint (512 of 1023) over 16 ms around a sound so there is no click
+  if (playing || streaming || song || left) { if (bias < 512) bias += 2; }
+  else if (bias) bias -= 2;
+  int32_t out = (v >> 6) + (int32_t)bias;
   portEXIT_CRITICAL_ISR(&mux);
-  ledcWrite(SPEAKER_PIN, out < 0 ? 0 : out > 255 ? 255 : out);
+  ledcWrite(SPEAKER_PIN, out < 0 ? 0 : out > 1023 ? 1023 : out);
 }
 
 static void begin() {
-  ledcAttach(SPEAKER_PIN, 312500, 8);
+  for (int i = 0; i < 256; i++) {            // G.711 mu-law decoding
+    uint8_t u = ~i;
+    int t = (((u & 0x0F) << 3) + 0x84) << ((u & 0x70) >> 4);
+    ULAW[i] = (u & 0x80) ? 0x84 - t : t - 0x84;
+  }
+  ledcAttach(SPEAKER_PIN, 78125, 10);
   ledcWrite(SPEAKER_PIN, 0);                                            // quiet = 0 V
   gpio_set_drive_capability((gpio_num_t)SPEAKER_PIN, GPIO_DRIVE_CAP_3);  // strongest drive for a bare speaker
-  timer = timerBegin(1000000);                                          // 1 MHz tick
+  timer = timerBegin(4000000);                                          // 4 MHz tick
   timerAttachInterrupt(timer, &onSample);
-  timerAlarm(timer, 1000000 / RATE, true, 0);                           // every 125 us
+  timerAlarm(timer, 4000000 / RATE, true, 0);                           // every 62.5 us
 }
 
 // Play a chirp (ignored while speech is streaming).

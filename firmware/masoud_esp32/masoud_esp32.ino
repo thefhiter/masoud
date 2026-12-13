@@ -230,7 +230,7 @@ void readTitle() {
 
 void setup() {
   Serial.setRxBufferSize(4096);   // speech arrives in bursts; never drop a byte
-  Serial.begin(115200);
+  Serial.begin(921600);           // 16 kHz sound needs 16 KB/s: 115200 baud carries 11.5
   pinMode(TFT_CS, OUTPUT);
   pinMode(TFT_DC, OUTPUT);
   pinMode(TFT_RST, OUTPUT);
@@ -266,7 +266,7 @@ void loop() {
   while (!audio::isStreaming() && Serial.available()) {
     char c = Serial.read();
     if (c == audio::START) { audio::beginStream(); break; }   // the rest is speech
-    if (c == 0x05) { Serial.println(F("MASOUD")); continue; }  // "who are you?" for port finding
+    if (c == 0x05) { Serial.println(F("MASOUD v2 16000 mulaw")); continue; }  // "who are you?": name and sound format
     if (c == 't') { audio::testTone(); Serial.println(F("TEST TONE: 1 kHz for 1.5 s")); continue; }
     if (c == 'v') { startShow(); continue; }
     if (c == 'f') { stopShow(); continue; }
@@ -283,7 +283,7 @@ void loop() {
   while (audio::takeCue(cueKind, cueText))      // lyrics riding in the music, due now
     if (showMode) {
       show::cue(cueKind, cueText);
-      if (cueKind == 'L') Serial.printf("lyric line at %.2f s (%u chars)\n", audio::played / 8000.0f, (unsigned)strlen(cueText));
+      if (cueKind == 'L') Serial.printf("lyric line at %.2f s (%u chars)\n", audio::played / (float)audio::RATE, (unsigned)strlen(cueText));
     }
 
   uint32_t now = micros();

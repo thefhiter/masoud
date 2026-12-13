@@ -35,7 +35,7 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import masoud_say as ms  # noqa: E402
 
-RATE = ms.RATE
+RATE = 16000          # his beat is made at this rate; what he plays follows his firmware's format
 HOME = Path(os.environ.get("LOCALAPPDATA", tempfile.gettempdir())) / "masoud"
 SONG = re.compile(r"love[\s_\-.]*me[\s_\-.]*not", re.I)
 AUDIO = {".mp3", ".m4a", ".webm", ".opus", ".wav", ".ogg", ".flac", ".mp4", ".aac"}
@@ -43,6 +43,8 @@ MUSIC = Path(os.environ.get("MASOUD_MUSIC") or ("D:/masoud/music" if Path("D:/")
 WATCH = [MUSIC, Path.home() / "Downloads", Path.home() / "Music", Path.home() / "Desktop", Path.home() / "OneDrive" / "Music"]
 LYRICS_TOOL = Path(__file__).with_name("masoud_lyrics.py")
 # Music, not speech: keep more of the low end the speaker can play and squeeze it loud.
+MUSIC_V2 = ["highpass=f=90", "lowpass=f=7500", "acompressor=threshold=-24dB:ratio=4:attack=5:release=100:makeup=8",
+            "dynaudnorm=f=150:g=7:p=0.95", "volume=1.8", "alimiter=limit=0.96:attack=2:release=40:level=false"]
 MUSIC_FILTER = ("highpass=f=140,lowpass=f=3700,"
                 "acompressor=threshold=-26dB:ratio=6:attack=3:release=80:makeup=12,"
                 "dynaudnorm=f=120:g=5:p=0.95,volume=1.9,alimiter=limit=0.96:attack=2:release=30:level=false")
@@ -133,8 +135,13 @@ def write_wav16(x, path):
         w.writeframes((np.clip(x, -1, 1) * 32767).astype("<i2").tobytes())
 
 
+def music(path, fmt):
+    """Any audio file -> what his firmware plays (fmt), made loud for his speaker, no zero bytes."""
+    return ms.render(path, 1.0, fmt=fmt, filters=MUSIC_V2 if fmt == "v2" else MUSIC_FILTER.split(",")).translate(ms.NO_ZERO)
+
+
 def music_u8(path):
-    """Any audio file -> 8 kHz unsigned 8-bit mono, made loud for his small speaker."""
+    """Any audio file -> 8 kHz unsigned 8-bit mono, made loud for his small speaker (v1)."""
     cmd = ["ffmpeg", "-loglevel", "error", "-i", str(path), "-af", MUSIC_FILTER,
            "-ar", str(RATE), "-ac", "1", "-f", "u8", "-"]
     data = bytearray(subprocess.run(cmd, capture_output=True, check=True).stdout.translate(ms.NO_ZERO))
@@ -159,7 +166,7 @@ def record(kind, text=""):
     return b"\x00" + kind.encode() + bytes([len(t)]) + t
 
 
-def with_lyrics(data, lines):
+def with_lyrics(data, lines, rate=8000):
     """Weave lyric cues into the audio at the samples where they are sung: a line when it
     starts, how many words are sung as each word starts, a clear after a line when a long gap follows."""
     cues = []
@@ -172,7 +179,7 @@ def with_lyrics(data, lines):
             cues.append((ln["e"] + 0.8, 2, record("C")))
     out, pos = bytearray(), 0
     for t, _, rec in sorted(cues):
-        at = max(pos, min(len(data), int(t * RATE)))
+        at = max(pos, min(len(data), int(t * rate)))
         out += data[pos:at] + rec
         pos = at
     return bytes(out + data[pos:])
@@ -195,11 +202,11 @@ def lyrics_for(song):
     return None
 
 
-def beat_u8():
+def beat_audio(fmt):
     with tempfile.TemporaryDirectory() as tmp:
         wav = Path(tmp) / "beat.wav"
         write_wav16(make_beat(), wav)
-        return music_u8(wav)
+        return music(wav, fmt)
 
 
 # ---- finding the song ---------------------------------------------------------------
@@ -261,14 +268,14 @@ def show(args):
                 title = args.title or ("LOVE ME NOT" if SONG.search(song.stem) else song.stem[:38])
                 lines = None if args.no_lyrics else lyrics_for(song)
                 log(f"playing {song.name}" + (f" with {len(lines)} lyric lines" if lines else ""))
-                data = music_u8(song)
+                data = music(song, port.fmt)
                 if lines:
-                    data = with_lyrics(data, lines)
+                    data = with_lyrics(data, lines, ms.FORMATS[port.fmt][0])
             else:
                 title = "MASOUD BEAT"
                 if beat is None:
                     log("no Love Me Not on this PC yet: his own beat until it shows up in Downloads")
-                    beat = beat_u8()
+                    beat = beat_audio(port.fmt)
                 data = beat
             set_title(port, title)
             ms.stream(port, data, raw=True)
