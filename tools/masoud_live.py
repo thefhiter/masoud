@@ -22,12 +22,12 @@ while it is offline or on Pet.
 
 In the background (--wait, which --install uses) it waits for Masoud to be
 plugged in and reconnects if he is unplugged. It holds his USB port while it
-runs, so stop it before uploading a sketch. Log: %LOCALAPPDATA%\\masoud\\live.log
+runs, so stop it before uploading a sketch. Log: live.log in his home folder (masoud_home.py).
 He also hears you (masoud_ear.py): say his name, مسعود, into the PC's microphone, then talk
 in Derja; he answers out loud and learns your words as you talk (--ear always / off, --mic NAME).
 
-Lines are rendered once with his voice and cached in
-%LOCALAPPDATA%\\masoud\\voice. Needs: pip install edge-tts pyserial, ffmpeg on PATH.
+Lines are rendered once with his voice and cached in his home folder
+(MASOUD_HOME, else %LOCALAPPDATA%\\masoud). Needs: pip install edge-tts pyserial, ffmpeg on PATH.
 """
 import argparse
 import ctypes
@@ -53,6 +53,7 @@ import serial
 from serial.tools import list_ports
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import masoud_home as mh  # noqa: E402  (first: his temp folder)
 import masoud_mind as mm  # noqa: E402
 import masoud_say as ms  # noqa: E402
 import masoud_derja as dj  # noqa: E402
@@ -60,7 +61,7 @@ import masoud_ear as me  # noqa: E402
 import masoud_pron as mp  # noqa: E402
 import numpy as np  # noqa: E402
 
-HOME = Path(os.environ.get("LOCALAPPDATA", tempfile.gettempdir())) / "masoud"
+HOME = mh.HOME                 # MASOUD_HOME, else %LOCALAPPDATA%\masoud (masoud_home.py)
 CACHE, PIDFILE, LOG = HOME / "voice", HOME / "live.pid", HOME / "live.log"
 STARTUP = Path(os.environ.get("APPDATA", "")) / "Microsoft" / "Windows" / "Start Menu" / "Programs" / "Startup" / "Masoud.lnk"
 CHAT_PORT = 8766
@@ -174,8 +175,14 @@ def voice_clip(text, voice, pitch, cache=True, mood="n", raw=False):
         ms.tts(text, voice, mp3, rate=rate, pitch=ppitch)
         data = ms.render(mp3, pitch, extra=fx, gain=gain, fmt=FMT)
     if cache:
-        CACHE.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(data)
+        try:
+            CACHE.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(data)
+        except OSError:                  # a full disk: he still says it, it just isn't kept
+            try:
+                path.unlink(missing_ok=True)   # and never a cut-off clip in the cache
+            except OSError:
+                pass
     return data
 
 
@@ -759,6 +766,35 @@ def live(args):
             time.sleep(3)
 
 
+class SafeLog:
+    """The log file when there is no console (pythonw). A line that can't be written (a full
+    disk) is dropped: a print must never stop him."""
+    encoding = "utf-8"
+
+    def __init__(self, path):
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            self.f = open(path, "a", encoding="utf-8", buffering=1)
+        except OSError:
+            self.f = None
+
+    def write(self, s):
+        try:
+            return self.f.write(s) if self.f else len(s)
+        except (OSError, ValueError):
+            return len(s)
+
+    def flush(self):
+        try:
+            if self.f:
+                self.f.flush()
+        except (OSError, ValueError):
+            pass
+
+    def isatty(self):
+        return False
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--port", help="COM port (found automatically otherwise)")
@@ -781,8 +817,7 @@ def main():
     AR_VOICE, AR_PITCH = args.ar_voice, args.ar_pitch
 
     if sys.stdout is None or not hasattr(sys.stdout, "write"):   # pythonw: no console, log to a file
-        HOME.mkdir(parents=True, exist_ok=True)
-        sys.stdout = sys.stderr = open(LOG, "a", encoding="utf-8", buffering=1)
+        sys.stdout = sys.stderr = SafeLog(LOG)
     else:
         try:
             sys.stdout.reconfigure(encoding="utf-8")

@@ -18,7 +18,7 @@ when the mind is "auto":
   ollama      a model on this PC (Ollama on localhost:11434): private and free.
   pet         no AI at all: a few canned answers.
 
-Settings: %LOCALAPPDATA%\\masoud\\mind.json, e.g.
+Settings: mind.json in his home folder (masoud_home.py), e.g.
     {"mind": "auto", "language": "auto", "groq_key": "...", "anthropic_key": "...",
      "claude_model": "claude-haiku-4-5", "ollama_model": "llama3.2"}
 "language" is "auto" (he answers in the language you write in: Arabic letters or Arabizi
@@ -35,7 +35,6 @@ import re
 import shutil
 import subprocess
 import sys
-import tempfile
 import threading
 import time
 import urllib.error
@@ -43,9 +42,10 @@ import urllib.request
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import masoud_home as mh  # noqa: E402  (first: his temp folder)
 import masoud_derja as dj  # noqa: E402
 
-HOME = Path(os.environ.get("LOCALAPPDATA", tempfile.gettempdir())) / "masoud"
+HOME = mh.HOME                 # MASOUD_HOME, else %LOCALAPPDATA%\masoud (masoud_home.py)
 SETTINGS = HOME / "mind.json"
 MINDS = ("claude-api", "groq", "claude", "ollama", "pet")
 LABELS = {"claude-api": "Claude API", "groq": "Groq", "claude": "Claude CLI", "ollama": "Ollama (local)", "pet": "Pet (no AI)"}

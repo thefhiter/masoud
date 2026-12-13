@@ -13,7 +13,7 @@ Three layers on every answer (masoud_mind.py):
   3. markers() finds what is still MSA (grammar like سوف, لا أعرف, أنا أذهب);
      if any, the mind is asked to rewrite the answer in Derja.
 And one for his voice: spoken() respells the words you taught him (the lexicon, in
-%LOCALAPPDATA%\\masoud\\derja_lexicon.json, edited from the chat page's "Teach him a word")
+derja_lexicon.json in his home folder, edited from the chat page's "Teach him a word")
 right before the voice reads them, so a word he says wrong is fixed for good.
 """
 import argparse
@@ -21,11 +21,12 @@ import json
 import os
 import re
 import sys
-import tempfile
 import time
 from pathlib import Path
 
-HOME = Path(os.environ.get("LOCALAPPDATA", tempfile.gettempdir())) / "masoud"
+import masoud_home as mh
+
+HOME = mh.HOME                 # MASOUD_HOME, else %LOCALAPPDATA%\masoud (masoud_home.py)
 LEXICON = HOME / "derja_lexicon.json"
 
 AR = "ء-يٱ-ۓ"            # Arabic letters (not marks)

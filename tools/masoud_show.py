@@ -33,10 +33,11 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import masoud_home as mh  # noqa: E402  (first: his temp folder)
 import masoud_say as ms  # noqa: E402
 
 RATE = 16000          # his beat is made at this rate; what he plays follows his firmware's format
-HOME = Path(os.environ.get("LOCALAPPDATA", tempfile.gettempdir())) / "masoud"
+HOME = mh.HOME                 # MASOUD_HOME, else %LOCALAPPDATA%\masoud (masoud_home.py)
 SONG = re.compile(r"love[\s_\-.]*me[\s_\-.]*not", re.I)
 AUDIO = {".mp3", ".m4a", ".webm", ".opus", ".wav", ".ogg", ".flac", ".mp4", ".aac"}
 MUSIC = Path(os.environ.get("MASOUD_MUSIC") or ("D:/masoud/music" if Path("D:/").exists() else HOME / "music"))   # big files on D:, C: is full

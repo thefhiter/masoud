@@ -17,7 +17,7 @@ How it hears:
     gets a hint in Derja, with the words he has learned from you, so it spells Derja, not MSA.
   * phrases Whisper invents on silence ("thanks for watching", subtitle credits) are dropped.
 
-What you say in Arabic letters is kept on this PC (%LOCALAPPDATA%\\masoud\\heard.jsonl): his
+What you say in Arabic letters is kept on this PC (heard.jsonl in his home folder, see masoud_home.py): his
 mind sees how you talk and picks up your words (masoud_derja.py, the "learned" part).
 
     python tools/masoud_ear.py --mics                 # the inputs and how much each one hears
