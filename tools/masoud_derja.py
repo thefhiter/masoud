@@ -177,6 +177,8 @@ def spoken(text):
 
 HEARD = HOME / "heard.jsonl"
 LEARNED = HOME / "derja_learned.json"
+TEACH_LOG = HOME / "teach.jsonl"        # your phrases from the Teach page (masoud_teach.py)
+STYLE_FILE = HOME / "style.json"        # the rules of how you talk, written by his mind from them
 ASR_HINT = "عسلامة، شنوّة أحوالك؟ لاباس الحمد لله. توّا، برشا، باهي، زادة، كيفاش، علاش، شبيك، يعيشك، مسعود."
 EXTRACT = """Here is what a Tunisian person said out loud, in Derja, as a speech recognizer wrote it down
 (spelling may be off):
@@ -192,6 +194,24 @@ def remember_heard(text):
     HOME.mkdir(parents=True, exist_ok=True)
     with open(HEARD, "a", encoding="utf-8") as f:
         f.write(json.dumps({"t": round(time.time()), "text": text.strip()}, ensure_ascii=False) + "\n")
+
+
+def forget_heard(text):
+    """Drop a sentence from what he copies (a phrase you deleted on the Teach page)."""
+    try:
+        rows = HEARD.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return
+    keep = []
+    for row in rows:
+        try:
+            if json.loads(row).get("text", "").strip() == text.strip():
+                continue
+        except (ValueError, AttributeError):
+            pass
+        keep.append(row)
+    if len(keep) != len(rows):
+        HEARD.write_text("".join(r + "\n" for r in keep), encoding="utf-8")
 
 
 def heard_lines(n=6):
@@ -251,10 +271,69 @@ def top_learned(n=30, min_count=2):
     return sorted(ok, key=lambda w: (lex[w].get("count", 0), lex[w].get("last", "")), reverse=True)[:n]
 
 
+def unlearn(word):
+    lex = learned()
+    if lex.pop(word, None) is not None:
+        LEARNED.write_text(json.dumps(lex, ensure_ascii=False, indent=1, sort_keys=True), encoding="utf-8")
+    return lex
+
+
+def style():
+    try:
+        st = json.loads(STYLE_FILE.read_text(encoding="utf-8"))
+        return st if isinstance(st, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def style_notes():
+    return [n for n in style().get("notes", []) if isinstance(n, str)][:8]
+
+
+def save_style(notes, count):
+    HOME.mkdir(parents=True, exist_ok=True)
+    STYLE_FILE.write_text(json.dumps({"notes": notes, "count": count, "updated": round(time.time())},
+                                ensure_ascii=False, indent=1), encoding="utf-8")
+
+
+def phrasebook(n=12):
+    """[(situation, how you say it)], newest first: the phrases you taught on the Teach page."""
+    seen = {}
+    try:
+        rows = TEACH_LOG.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return []
+    for row in rows:
+        try:
+            e = json.loads(row)
+            seen[e["id"]] = e
+        except (ValueError, KeyError, TypeError):
+            continue
+    es = sorted((e for e in seen.values() if not e.get("deleted") and e.get("concept") and e.get("text")),
+                key=lambda e: e.get("t", 0), reverse=True)
+    out, concepts = [], set()
+    for e in es:
+        if e["concept"] not in concepts:          # the newest way you say each thing
+            concepts.add(e["concept"])
+            out.append((e["concept"][:80], e["text"][:90]))
+        if len(out) >= n:
+            break
+    return out
+
+
 def learned_block():
-    """For his mind, when he answers in Derja: your words and how you talk."""
+    """For his mind, when he answers in Derja: how you talk (the rules his mind wrote from your
+    phrases), your phrases, your words, and your last sentences."""
     words, lines = top_learned(30), heard_lines(6)
     parts = []
+    notes = style_notes()
+    if notes:
+        parts.append("How your owner talks; talk like this:\n" + "\n".join("- " + n for n in notes))
+    book = phrasebook(12)
+    if book:
+        parts.append("Your owner's own way to say these things. Only when you really mean one of them, say it their way; "
+                     "never add one just to use it, and at most one per answer: "
+                     + " / ".join(f"{c}: «{t}»" for c, t in book))
     if words:
         parts.append("Words your owner uses; use them too where they fit: " + "، ".join(words) + ".")
     if lines:

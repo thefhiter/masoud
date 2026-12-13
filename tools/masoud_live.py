@@ -59,6 +59,7 @@ import masoud_say as ms  # noqa: E402
 import masoud_derja as dj  # noqa: E402
 import masoud_ear as me  # noqa: E402
 import masoud_pron as mp  # noqa: E402
+import masoud_teach as mt  # noqa: E402
 import numpy as np  # noqa: E402
 
 HOME = mh.HOME                 # MASOUD_HOME, else %LOCALAPPDATA%\masoud (masoud_home.py)
@@ -67,6 +68,7 @@ STARTUP = Path(os.environ.get("APPDATA", "")) / "Microsoft" / "Windows" / "Start
 CHAT_PORT = 8766
 CHAT_URL = f"http://127.0.0.1:{CHAT_PORT}/"
 PAGE = Path(__file__).with_name("masoud_chat.html")
+TEACH_PAGE = Path(__file__).with_name("masoud_teach.html")
 BRAND = Path(__file__).resolve().parent.parent / "brand"
 
 MOOD_KEYS = "nhsauzl?d"
@@ -280,6 +282,7 @@ class Hub:
         self.teacher = None        # masoud_pron.Teacher: pronunciation lessons by voice
         self.chatty = False        # talks on his own (greeting, chatter, mood comments)? Off: only when you talk
         self.to_learn = []         # what you said since he last learned from it
+        self.teaching_until = 0.0  # the Teach page is recording you: his ear stays out of it
         threading.Thread(target=self.voice_worker, daemon=True).start()
 
     def quiet(self):
@@ -442,16 +445,33 @@ class ChatServer(BaseHTTPRequestHandler):
             return self.send(200, self.hub.mind.info())
         if url.path == "/api/lexicon":
             return self.send(200, dj.lexicon())
+        if url.path in ("/teach", "/teach/"):
+            return self.send(200, TEACH_PAGE.read_bytes(), "text/html; charset=utf-8")
+        if url.path == "/api/teach":
+            return self.send(200, {**mt.view(), "port": self.hub.port})
+        if url.path == "/api/teach/audio":
+            data = mt.clip_bytes((parse_qs(url.query).get("id") or [""])[0])
+            if data:
+                return self.send(200, data, "audio/wav")
         self.send(404, {"error": "not found"})
 
     def do_POST(self):
         if not self.allowed() or not self.headers.get("Content-Type", "").startswith("application/json"):
             return self.send(403, {"error": "forbidden"})
+        path = urlparse(self.path).path
+        limit = 6_000_000 if path == "/api/teach/hear" else 20000      # a 30 s recording, base64
         try:
-            body = json.loads(self.rfile.read(min(int(self.headers.get("Content-Length") or 0), 20000)) or b"{}")
+            body = json.loads(self.rfile.read(min(int(self.headers.get("Content-Length") or 0), limit)) or b"{}")
         except ValueError:
             return self.send(400, {"error": "bad json"})
-        path = urlparse(self.path).path
+        if path.startswith("/api/teach/") or path == "/api/voice":
+            try:
+                return self.teach(path, body)
+            except ValueError as e:
+                return self.send(400, {"error": str(e)})
+            except Exception as e:                       # no internet, ffmpeg trouble...
+                say_print(f"  (teach page: {e!r})")
+                return self.send(500, {"error": str(e) or e.__class__.__name__})
         if path == "/api/chat":
             ev = self.hub.message(body.get("text"), body.get("mode", "chat"), body.get("cid"))
             return self.send(200, ev or {"error": "empty"})
@@ -483,6 +503,66 @@ class ChatServer(BaseHTTPRequestHandler):
             self.hub.mind.reload()
             return self.send(200, self.hub.mind.info())
         self.send(404, {"error": "not found"})
+
+    def teach(self, path, body):
+        """The Teach page (masoud_teach.py): you talk, he keeps your way of saying things."""
+        hub = self.hub
+        if path == "/api/teach/recording":            # you are recording: his ear stays out of it
+            hub.teaching_until = time.time() + (45 if body.get("on") else 1.5)
+            return self.send(200, {"ok": True})
+        if path == "/api/teach/hear":
+            hub.teaching_until = time.time() + 1.5
+            got = mt.hear(str(body.get("audio", "")), hub.mind.key("groq_key", "GROQ_API_KEY"))
+            return self.send(200, got)
+        if path == "/api/teach/save":
+            e = mt.save(body.get("id"), body.get("text"), body.get("concept"))
+            hub.add("system", f"He learned how you say it: {e['text']}", "system")
+            threading.Thread(target=hub.learn, args=([e["text"]],), daemon=True).start()   # your words + meanings
+            if mt.due():
+                mt.study_later(hub.mind, say_print)    # and every few phrases, how you talk
+            return self.send(200, {**mt.view(), "saved": e})
+        if path == "/api/teach/discard":
+            mt.discard(body.get("id"))
+            return self.send(200, {"ok": True})
+        if path == "/api/teach/delete":
+            mt.delete(body.get("id"))
+            return self.send(200, mt.view())
+        if path == "/api/teach/study":
+            mt.study_later(hub.mind, say_print)
+            time.sleep(0.05)
+            return self.send(200, {"studying": True})
+        if path == "/api/teach/unlearn":
+            dj.unlearn(str(body.get("word", ""))[:40])
+            return self.send(200, mt.view())
+        if path == "/api/teach/match":
+            return self.send(200, mt.match(body.get("id"), str(body.get("word", ""))[:40], hub.mind))
+        if path == "/api/voice":                       # {"text", "mood", "raw", "where": "robot" | "pc"}
+            text = str(body.get("text", "")).strip()[:300]
+            mood = str(body.get("mood") or "n")[:1]
+            mood = mood if mood in MOOD_KEYS else "n"
+            raw = bool(body.get("raw"))
+            if not text:
+                raise ValueError("nothing to say")
+            if body.get("where") == "robot" and hub.port:
+                hub.voice.put((mood, text, raw))
+                return self.send(200, {"where": "robot"})
+            clip = voice_clip(text, hub.args.voice, hub.args.pitch, mood=mood, raw=raw)
+            return self.send(200, wav_of(clip), "audio/wav")
+        self.send(404, {"error": "not found"})
+
+
+def wav_of(clip):
+    """His clip in the robot's format -> a WAV the browser plays."""
+    import io
+    import wave
+    x = ms.decode(clip, FMT)
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(ms.FORMATS[FMT][0])
+        w.writeframes((np.clip(x, -1, 1) * 32767).astype("<i2").tobytes())
+    return buf.getvalue()
 
 
 def serve_chat(hub):
@@ -639,7 +719,8 @@ def live(args):
     ear_mode = args.ear or mind.cfg.get("ear", "name")
     if ear_mode != "off":
         lang = {"tn": "ar", "ar": "ar", "en": "en", "fr": "fr"}.get(mind.language())   # auto: Whisper finds it
-        hub.ear = me.Ear(hub.heard, lambda: hub.speaking, mind.key("groq_key", "GROQ_API_KEY"), lang, ear_mode, args.mic)
+        hub.ear = me.Ear(hub.heard, lambda: hub.speaking or time.time() < hub.teaching_until,
+                         mind.key("groq_key", "GROQ_API_KEY"), lang, ear_mode, args.mic)
         hub.ear.start()
     serve_chat(hub)
     if args.open:

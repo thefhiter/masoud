@@ -70,6 +70,10 @@ header .brand span { font: 500 13px/1 var(--display); color: var(--mute); letter
 button.pill { min-height: 44px; height: 44px; color: var(--text); transition: background 160ms, border-color 160ms; }
 button.pill:hover { background: var(--glass-2); border-color: var(--hair-2); }
 button.pill svg { width: 16px; height: 16px; flex: none; }
+a.pill { min-height: 44px; height: 44px; color: var(--text); text-decoration: none; transition: background 160ms, border-color 160ms; }
+a.pill:hover { background: var(--glass-2); border-color: var(--hair-2); }
+a.pill svg { width: 16px; height: 16px; flex: none; }
+a.pill.teach { border-color: color-mix(in srgb, var(--yellow) 45%, transparent); }
 
 main {
   position: relative; z-index: 1; min-height: 0;
@@ -261,6 +265,10 @@ dialog p.lead { margin: -8px 0 0; color: var(--soft); font-size: 14.5px; }
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a6 6 0 0 0-6 6c0 2.2 1.2 3.7 2.5 4.9.8.7 1.5 1.6 1.5 2.6V18h4v-1.5c0-1 .7-1.9 1.5-2.6C16.8 12.7 18 11.2 18 9a6 6 0 0 0-6-6Z"/><path d="M10 21h4"/></svg>
     <span><span class="long">Mind: </span><span id="mind-name">…</span></span>
   </button>
+  <a class="pill teach" href="/teach">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0"/><path d="M12 18v3"/></svg>
+    <span>Teach<span class="long"> by talking</span></span>
+  </a>
   <button class="pill" id="teach-open" type="button" aria-haspopup="dialog">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19V6a2 2 0 0 1 2-2h12v15H6a2 2 0 0 0-2 2Z"/><path d="M8 8h6"/><path d="M8 12h4"/></svg>
     <span>Teach<span class="long"> a word</span></span>

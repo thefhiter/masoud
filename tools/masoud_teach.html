@@ -1,0 +1,723 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Teach Masoud</title>
+<meta name="description" content="Talk to Masoud in your Derja: he keeps how you say things, works out how you talk, and says words like you.">
+<link rel="icon" href="/brand/masoud-app-icon-night.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Rubik:wght@500;700;800&family=Readex+Pro:wght@300;400;500;600&display=swap">
+<style>
+:root {
+  color-scheme: dark;
+  --bg: #070A12;
+  --panel: #0D1220;
+  --glass: rgba(255, 255, 255, .045);
+  --glass-2: rgba(255, 255, 255, .075);
+  --hair: rgba(255, 255, 255, .09);
+  --hair-2: rgba(255, 255, 255, .16);
+  --text: #F4F5F1;
+  --soft: #A3ACBD;
+  --mute: #8B94A7;
+  --yellow: #FFC61A;
+  --cyan: #00D7FF;
+  --harissa: #FF4A2E;
+  --steel: #4C5566;
+  --ok: #3DDC97;
+  --ease: cubic-bezier(.16, 1, .3, 1);
+  --display: "Rubik", "Segoe UI", system-ui, sans-serif;
+  --body: "Readex Pro", "Segoe UI", system-ui, sans-serif;
+  --r-card: 22px;
+  --r-ctl: 12px;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0; min-height: 100dvh; background: var(--bg); color: var(--text); font: 400 16px/1.6 var(--body); }
+::selection { background: var(--yellow); color: #0A0E17; }
+:focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px; border-radius: 10px; }
+button, input, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; touch-action: manipulation; }
+button:disabled { cursor: not-allowed; opacity: .45; }
+a { color: inherit; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+[lang="ar"] { font-family: "Readex Pro", "Segoe UI", system-ui, sans-serif; }
+svg.i { width: 18px; height: 18px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+
+.ambient { position: fixed; inset: 0; pointer-events: none; z-index: 0; overflow: hidden; }
+.ambient i { position: absolute; border-radius: 50%; filter: blur(90px); }
+.ambient i:nth-child(1) { width: 60vmax; height: 60vmax; left: -24vmax; top: -28vmax; background: var(--cyan); opacity: .11; }
+.ambient i:nth-child(2) { width: 42vmax; height: 42vmax; right: -18vmax; bottom: -22vmax; background: var(--yellow); opacity: .06; }
+
+/* ---------- header ---------- */
+header {
+  position: sticky; top: 0; z-index: 10; display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px;
+  padding: 12px clamp(16px, 3vw, 28px); border-bottom: 1px solid var(--hair);
+  background: linear-gradient(to bottom, rgba(7,10,18,.94), rgba(7,10,18,.78)); backdrop-filter: blur(12px);
+}
+.brand { display: flex; align-items: center; gap: 12px; margin-right: auto; min-width: 0; text-decoration: none; }
+.brand img { height: 26px; width: auto; display: block; }
+.brand span { font: 700 13px/1 var(--display); color: var(--yellow); letter-spacing: .12em; text-transform: uppercase; }
+.pill {
+  display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 14px; border-radius: 999px;
+  border: 1px solid var(--hair); background: var(--glass); font: 500 13.5px/1 var(--display); color: var(--soft); white-space: nowrap; text-decoration: none;
+}
+.pill .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--steel); }
+.pill.on .dot { background: var(--cyan); box-shadow: 0 0 10px var(--cyan); }
+a.pill { color: var(--text); transition: background 160ms, border-color 160ms; }
+a.pill:hover { background: var(--glass-2); border-color: var(--hair-2); }
+.seg { display: inline-flex; padding: 3px; gap: 3px; border-radius: 999px; border: 1px solid var(--hair); background: var(--glass); }
+.seg label { position: relative; }
+.seg input { position: absolute; opacity: 0; inset: 0; margin: 0; cursor: pointer; }
+.seg span { display: inline-flex; align-items: center; gap: 6px; min-height: 38px; padding: 0 14px; border-radius: 999px; font: 500 13.5px/1 var(--display); color: var(--soft); transition: background 160ms, color 160ms; }
+.seg input:checked + span { background: var(--text); color: #0A0E17; }
+.seg input:focus-visible + span { outline: 2px solid var(--cyan); outline-offset: 2px; }
+.seg input:disabled + span { opacity: .4; }
+.seg-label { font: 500 12.5px/1 var(--display); color: var(--mute); }
+
+/* ---------- layout ---------- */
+main {
+  position: relative; z-index: 1; max-width: 1240px; margin: 0 auto; padding: clamp(16px, 3vw, 32px);
+  display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: clamp(16px, 2.4vw, 28px); align-items: start;
+}
+@media (max-width: 920px) { main { grid-template-columns: minmax(0, 1fr); } }
+.card { background: linear-gradient(180deg, rgba(255,255,255,.05), rgba(255,255,255,.025)); border: 1px solid var(--hair); border-radius: var(--r-card); padding: clamp(18px, 2.6vw, 28px); }
+.eyebrow { font: 700 12px/1 var(--display); letter-spacing: .14em; text-transform: uppercase; color: var(--mute); margin: 0 0 12px; display: flex; align-items: center; gap: 10px; }
+.eyebrow b { color: var(--yellow); font-weight: 700; }
+h1, h2, h3 { font-family: var(--display); margin: 0; }
+
+/* ---------- the studio ---------- */
+.studio { display: flex; flex-direction: column; gap: 22px; }
+.situation h1 { font: 800 clamp(26px, 3.6vw, 40px)/1.08 var(--display); letter-spacing: -.02em; }
+@media (min-width: 921px) { .situation h1 { min-height: 2.16em; } }   /* two lines kept: no jump on "Another one" */
+.situation h1.free { color: var(--soft); }
+.situation .taught { margin: 10px 0 0; font-size: 14px; color: var(--ok); }
+.situation .taught:empty { display: none; }
+.situation .help { margin: 8px 0 0; color: var(--soft); max-width: 56ch; }
+.row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 0 16px;
+  border-radius: var(--r-ctl); border: 1px solid var(--hair-2); background: var(--glass); font: 500 14.5px/1 var(--display);
+  transition: background 160ms, border-color 160ms, transform 120ms;
+}
+.btn:hover:not(:disabled) { background: var(--glass-2); border-color: rgba(255,255,255,.26); }
+.btn:active:not(:disabled) { transform: scale(.97); }
+.btn.primary { background: var(--yellow); border-color: var(--yellow); color: #0A0E17; font-weight: 700; }
+.btn.primary:hover:not(:disabled) { background: #FFD24D; border-color: #FFD24D; }
+.btn.ghost { border-color: transparent; background: none; color: var(--soft); }
+.btn.ghost:hover:not(:disabled) { color: var(--text); background: var(--glass); }
+.btn.danger { color: var(--harissa); }
+.btn.icon { width: 44px; padding: 0; }
+.btn .spin { display: none; }
+.btn.busy .spin { display: inline-block; }
+.btn.busy svg.i:not(.spin) { display: none; }
+@keyframes rot { to { transform: rotate(360deg); } }
+.spin { width: 18px; height: 18px; border-radius: 50%; border: 2px solid currentColor; border-right-color: transparent; animation: rot 800ms linear infinite; }
+
+.recorder { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 22px; align-items: center; padding: 22px; border-radius: var(--r-card); border: 1px dashed var(--hair-2); background: rgba(0, 215, 255, .03); }
+.mic {
+  position: relative; width: 108px; height: 108px; border-radius: 50%; border: 0; background: var(--cyan); color: #04121A;
+  display: grid; place-items: center; box-shadow: 0 18px 50px -14px rgba(0, 215, 255, .7); transition: background 200ms, box-shadow 200ms, transform 140ms;
+}
+.mic svg { width: 38px; height: 38px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.mic:hover { transform: scale(1.03); }
+.mic:active { transform: scale(.96); }
+.mic::before, .mic::after { content: ""; position: absolute; inset: -8px; border-radius: 50%; border: 2px solid var(--harissa); opacity: 0; }
+.mic[aria-pressed="true"] { background: var(--harissa); color: #fff; box-shadow: 0 18px 50px -14px rgba(255, 74, 46, .75); }
+.mic[aria-pressed="true"]::before { animation: ring 1.4s var(--ease) infinite; }
+.mic[aria-pressed="true"]::after { animation: ring 1.4s var(--ease) .7s infinite; }
+@keyframes ring { from { opacity: .7; transform: scale(.92); } to { opacity: 0; transform: scale(1.28); } }
+.mic .stop { display: none; }
+.mic[aria-pressed="true"] .go { display: none; }
+.mic[aria-pressed="true"] .stop { display: block; }
+.mic:disabled { opacity: .5; }
+.rec-side { min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+.rec-state { font: 700 20px/1.2 var(--display); }
+.rec-state .time { font-variant-numeric: tabular-nums; color: var(--harissa); margin-left: 8px; }
+.rec-hint { font-size: 14px; color: var(--soft); margin: 0; }
+.rec-hint kbd { font: 500 12px/1 var(--display); padding: 3px 6px; border-radius: 6px; border: 1px solid var(--hair-2); background: var(--glass); }
+.meter { display: flex; gap: 3px; align-items: center; height: 34px; }
+.meter i { flex: 1; max-width: 6px; height: 4px; border-radius: 3px; background: var(--steel); transition: height 80ms linear, background 160ms; }
+.recording .meter i { background: var(--harissa); }
+
+.result { display: none; flex-direction: column; gap: 14px; animation: rise 260ms var(--ease) both; }
+.result.show { display: flex; }
+@keyframes rise { from { opacity: 0; transform: translateY(8px); } }
+.field label { display: block; font: 600 13px/1 var(--display); color: var(--soft); margin: 0 0 8px; letter-spacing: .02em; }
+.field small { display: block; margin-top: 6px; color: var(--mute); font-size: 13px; }
+textarea {
+  width: 100%; min-height: 84px; resize: vertical; padding: 14px 16px; border-radius: 14px; border: 1px solid var(--hair-2);
+  background: rgba(0,0,0,.35); font: 500 22px/1.5 var(--body); transition: border-color 160ms;
+}
+textarea:focus { border-color: var(--cyan); outline: none; box-shadow: 0 0 0 3px rgba(0, 215, 255, .18); }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; direction: rtl; }
+.chip {
+  min-height: 44px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--hair-2); background: var(--glass);
+  font: 500 17px/1 var(--body); transition: background 160ms, border-color 160ms;
+}
+.chip:hover { background: var(--glass-2); }
+.chip[aria-expanded="true"] { border-color: var(--yellow); background: rgba(255, 198, 26, .12); }
+.chip.known { border-style: dashed; }
+.word-panel { display: none; flex-direction: column; gap: 12px; padding: 16px; border-radius: 16px; border: 1px solid rgba(255, 198, 26, .35); background: rgba(255, 198, 26, .05); }
+.word-panel.show { display: flex; }
+.word-panel h3 { font: 700 16px/1.3 var(--display); display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; }
+.word-panel h3 [lang="ar"] { font: 600 22px/1 var(--body); color: var(--yellow); }
+.word-panel p { margin: 0; color: var(--soft); font-size: 14px; }
+.tries { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.tries li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 10px; padding: 8px 8px 8px 14px; border-radius: 12px; background: rgba(0,0,0,.25); border: 1px solid var(--hair); }
+.tries .say { font: 600 22px/1.2 var(--body); direction: rtl; text-align: right; }
+.tries .close { grid-column: 1 / -1; display: flex; align-items: center; gap: 10px; font-size: 12.5px; color: var(--mute); }
+.tries .bar { flex: 1; height: 5px; border-radius: 3px; background: var(--hair); overflow: hidden; }
+.tries .bar i { display: block; height: 100%; background: var(--cyan); border-radius: 3px; }
+.tries li.best { border-color: rgba(0, 215, 255, .45); }
+.tag { font: 600 11.5px/1 var(--display); letter-spacing: .06em; text-transform: uppercase; padding: 4px 8px; border-radius: 999px; background: rgba(0, 215, 255, .14); color: var(--cyan); }
+.tag.now { background: rgba(255,255,255,.08); color: var(--soft); }
+
+/* ---------- what he learned ---------- */
+.learned { display: flex; flex-direction: column; gap: clamp(16px, 2.4vw, 22px); }
+.sec-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
+.sec-head h2 { font: 800 21px/1.2 var(--display); letter-spacing: -.01em; }
+.sec-head .count { font: 500 13px/1 var(--display); color: var(--mute); margin-left: 8px; }
+.meta { font-size: 13px; color: var(--mute); margin: -6px 0 12px; }
+.notes { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 10px; }
+.notes li { position: relative; padding: 10px 14px 10px 34px; border-radius: 12px; background: rgba(0,0,0,.22); border: 1px solid var(--hair); line-height: 1.55; overflow-wrap: anywhere; }
+.notes li::before { content: ""; position: absolute; left: 14px; top: 19px; width: 8px; height: 8px; border-radius: 2px; background: var(--yellow); transform: rotate(45deg); }
+.empty { color: var(--soft); margin: 0; padding: 14px 16px; border-radius: 12px; border: 1px dashed var(--hair-2); font-size: 14.5px; }
+.phrases { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; max-height: 560px; overflow-y: auto; }
+.phrases li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 10px; align-items: center; padding: 12px 10px 12px 16px; border-radius: 14px; background: rgba(0,0,0,.22); border: 1px solid var(--hair); }
+.phrases .what { grid-column: 1 / -1; font: 500 12.5px/1.3 var(--display); color: var(--mute); letter-spacing: .02em; }
+.phrases .said { font: 500 20px/1.45 var(--body); direction: rtl; text-align: right; overflow-wrap: anywhere; }
+.phrases .acts { display: flex; gap: 4px; }
+.words { display: flex; flex-wrap: wrap; gap: 8px; }
+.word { display: inline-flex; align-items: center; gap: 2px; padding: 4px 4px 4px 12px; border-radius: 999px; border: 1px solid var(--hair); background: rgba(0,0,0,.22); max-width: 100%; }
+.word b { font: 600 16px/1.2 var(--body); }
+.word span { font-size: 12.5px; color: var(--mute); margin-left: 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 22ch; }
+.word button { width: 36px; height: 36px; border-radius: 50%; border: 0; background: none; color: var(--mute); display: grid; place-items: center; position: relative; }
+.word button::after { content: ""; position: absolute; inset: -4px; }
+.word button:hover { color: var(--harissa); background: var(--glass); }
+.word button svg.i { width: 15px; height: 15px; }
+
+.toast { position: fixed; left: 50%; bottom: 24px; z-index: 30; transform: translate(-50%, 20px); opacity: 0; pointer-events: none; max-width: min(560px, calc(100vw - 32px));
+  padding: 12px 18px; border-radius: 14px; background: #161D2E; border: 1px solid var(--hair-2); box-shadow: 0 20px 50px -20px #000; font-size: 14.5px; transition: opacity 200ms, transform 200ms var(--ease); }
+.toast.show { opacity: 1; transform: translate(-50%, 0); }
+.toast.bad { border-color: rgba(255, 74, 46, .6); }
+footer { position: relative; z-index: 1; text-align: center; color: var(--mute); font-size: 13px; padding: 4px 16px 28px; }
+
+@media (max-width: 560px) {
+  .recorder { grid-template-columns: minmax(0, 1fr); justify-items: center; text-align: center; }
+  .mic { width: 96px; height: 96px; }
+  .rec-side { align-items: center; }
+  .meter { width: 100%; justify-content: center; }
+  .brand span { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 1ms !important; animation-iteration-count: 1 !important; transition-duration: 1ms !important; }
+  .mic[aria-pressed="true"]::before, .mic[aria-pressed="true"]::after { animation: none; }
+}
+</style>
+</head>
+<body>
+<div class="ambient" aria-hidden="true"><i></i><i></i></div>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4.5v15l12-7.5z"/></symbol>
+  <symbol id="i-bot" viewBox="0 0 24 24"><rect x="4" y="7" width="16" height="12" rx="4"/><path d="M12 3v4"/><path d="M9 13h.01M15 13h.01"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16"/><path d="M9 7V4h6v3"/><path d="M6 7l1 13h10l1-13"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+  <symbol id="i-shuffle" viewBox="0 0 24 24"><path d="M16 3h5v5"/><path d="M4 20 21 3"/><path d="M21 16v5h-5"/><path d="m15 15 6 6"/><path d="M4 4l5 5"/></symbol>
+  <symbol id="i-wand" viewBox="0 0 24 24"><path d="m15 4 1.5 3L20 8.5 16.5 10 15 13l-1.5-3L10 8.5 13.5 7z"/><path d="M4 20l8-8"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 5 5L20 7"/></symbol>
+  <symbol id="i-brain" viewBox="0 0 24 24"><path d="M12 3a6 6 0 0 0-6 6c0 2.2 1.2 3.7 2.5 4.9.8.7 1.5 1.6 1.5 2.6V18h4v-1.5c0-1 .7-1.9 1.5-2.6C16.8 12.7 18 11.2 18 9a6 6 0 0 0-6-6Z"/><path d="M10 21h4"/></symbol>
+  <symbol id="i-chat" viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4z"/></symbol>
+</svg>
+
+<header>
+  <a class="brand" href="/" aria-label="Masoud: back to the chat">
+    <img src="/brand/masoud-wordmark-white.svg" alt="masoud" width="95" height="26">
+    <span>Teach</span>
+  </a>
+  <span class="pill" id="link" role="status"><span class="dot"></span><span id="link-text">Looking for Masoud…</span></span>
+  <span class="seg-label" id="play-label">Hear him on</span>
+  <div class="seg" role="radiogroup" aria-labelledby="play-label">
+    <label><input type="radio" name="where" value="robot" id="where-robot"><span><svg class="i"><use href="#i-bot"/></svg>Robot</span></label>
+    <label><input type="radio" name="where" value="pc" id="where-pc"><span>This PC</span></label>
+  </div>
+  <a class="pill" href="/"><svg class="i"><use href="#i-chat"/></svg>Chat</a>
+</header>
+
+<main>
+  <section class="card studio" aria-labelledby="sit-title">
+    <div class="situation">
+      <p class="eyebrow"><span id="sit-eyebrow">Say it your way</span><b id="sit-count"></b></p>
+      <h1 id="sit-title">…</h1>
+      <p class="taught" id="sit-taught" aria-live="polite"></p>
+      <p class="help" id="sit-help">Say it the way you would with a friend, in your Derja. Masoud keeps your words and says it like you from now on.</p>
+    </div>
+    <div class="row">
+      <button class="btn" type="button" id="next"><svg class="i"><use href="#i-shuffle"/></svg>Another one</button>
+      <div class="seg" role="radiogroup" aria-label="What to talk about">
+        <label><input type="radio" name="topic" value="guided" checked><span>Situations</span></label>
+        <label><input type="radio" name="topic" value="free"><span>Free talk</span></label>
+      </div>
+    </div>
+
+    <div class="recorder" id="recorder">
+      <button class="mic" id="mic" type="button" aria-pressed="false" aria-describedby="rec-hint">
+        <svg class="go" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0"/><path d="M12 18v3"/></svg>
+        <svg class="stop" viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="2" fill="currentColor"/></svg>
+        <span class="sr" id="mic-label">Start recording</span>
+      </button>
+      <div class="rec-side">
+        <div class="rec-state" id="rec-state" role="status" aria-live="polite">Press and talk</div>
+        <div class="meter" id="meter" aria-hidden="true"></div>
+        <p class="rec-hint" id="rec-hint">Press the button, talk, press again to stop (up to 30 s). Or press <kbd>Space</kbd>.</p>
+      </div>
+    </div>
+
+    <div class="result" id="result">
+      <div class="field">
+        <label for="heard">He heard</label>
+        <textarea id="heard" dir="rtl" lang="ar" maxlength="200" spellcheck="false"></textarea>
+        <small>Fix any word he got wrong first: he learns exactly what is written here.</small>
+      </div>
+      <div class="field">
+        <label id="chips-label">Tap a word to hear how he says it, or to make him say it like you</label>
+        <div class="chips" id="chips" role="group" aria-labelledby="chips-label"></div>
+      </div>
+      <div class="word-panel" id="word-panel" aria-live="polite">
+        <h3><span>How he says</span> <span lang="ar" dir="rtl" id="wp-word"></span></h3>
+        <p id="wp-note">Hear his version, or let him compare spellings against your recording.</p>
+        <div class="row">
+          <button class="btn" type="button" id="wp-hear"><svg class="i"><use href="#i-play"/></svg><span class="spin"></span>Hear him</button>
+          <button class="btn" type="button" id="wp-match"><svg class="i"><use href="#i-wand"/></svg><span class="spin"></span>Match my voice</button>
+          <button class="btn ghost" type="button" id="wp-close">Close</button>
+        </div>
+        <ul class="tries" id="tries"></ul>
+      </div>
+      <div class="row">
+        <button class="btn" type="button" id="play-mine"><svg class="i"><use href="#i-play"/></svg>Play mine</button>
+        <button class="btn" type="button" id="hear-him"><svg class="i"><use href="#i-bot"/></svg><span class="spin"></span>Hear him say it</button>
+        <button class="btn ghost danger" type="button" id="discard">Discard</button>
+        <button class="btn primary" type="button" id="save" style="margin-left:auto"><svg class="i"><use href="#i-check"/></svg><span class="spin"></span>Teach him</button>
+      </div>
+    </div>
+  </section>
+
+  <div class="learned">
+    <section class="card" aria-labelledby="style-title">
+      <div class="sec-head">
+        <h2 id="style-title">How you talk</h2>
+        <button class="btn" type="button" id="study"><svg class="i"><use href="#i-brain"/></svg><span class="spin"></span><span id="study-label">Study again</span></button>
+      </div>
+      <p class="meta" id="style-meta"></p>
+      <ul class="notes" id="notes"></ul>
+      <p class="empty" id="notes-empty">Teach him 3 phrases and he works out how you talk: your words, how you greet, thank and joke. Every answer he gives follows it.</p>
+    </section>
+
+    <section class="card" aria-labelledby="phr-title">
+      <div class="sec-head"><h2 id="phr-title">Your phrases<span class="count" id="phr-count"></span></h2></div>
+      <ul class="phrases" id="phrases"></ul>
+      <p class="empty" id="phrases-empty">Nothing yet. Pick a situation on the left, press the button and say it your way.</p>
+    </section>
+
+    <section class="card" aria-labelledby="words-title">
+      <div class="sec-head"><h2 id="words-title">Your words<span class="count" id="words-count"></span></h2></div>
+      <div class="words" id="words"></div>
+      <p class="empty" id="words-empty">The Derja words you use show up here, with what they mean. Remove one he got wrong.</p>
+    </section>
+  </div>
+</main>
+<footer>Your recordings and everything he learns stay on this PC.</footer>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script>
+(function () {
+  "use strict";
+  const $ = (id) => document.getElementById(id);
+  const MAX = 30;
+  let view = { entries: [], concepts: [], style: { notes: [] }, words: [], lexicon: {}, studying: false, port: null };
+  let concept = "", free = false, rec = null, recording = false, recorder = null, stream = null, ctx = null;
+  let t0 = 0, tick = 0, raf = 0, word = "", busyRec = false, poll = 0;
+
+  // ---------- helpers ----------
+  function svgUse(id) {
+    const s = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    s.setAttribute("class", "i"); s.setAttribute("aria-hidden", "true");
+    const u = document.createElementNS("http://www.w3.org/2000/svg", "use");
+    u.setAttribute("href", "#" + id); s.appendChild(u); return s;
+  }
+  function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+  // English with Derja quoted in it: each Arabic run in its own <bdi>, so its punctuation stays put
+  function bidiInto(node, text) {
+    node.textContent = "";
+    const re = /[ء-ي][ء-يً-ّْ\s،؛؟!.…]*/g;
+    let last = 0, m;
+    while ((m = re.exec(text))) {
+      const run = m[0].replace(/\s+$/, "");
+      if (m.index > last) node.appendChild(document.createTextNode(text.slice(last, m.index)));
+      const b = document.createElement("bdi"); b.dir = "rtl"; b.lang = "ar"; b.textContent = run; node.appendChild(b);
+      last = m.index + run.length; re.lastIndex = last;
+    }
+    if (last < text.length) node.appendChild(document.createTextNode(text.slice(last)));
+  }
+  let toastT = 0;
+  function toast(msg, bad) {
+    const t = $("toast"); t.textContent = msg; t.classList.toggle("bad", !!bad); t.classList.add("show");
+    clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove("show"), bad ? 5000 : 3200);
+  }
+  async function api(path, body, raw) {
+    const r = await fetch(path, body === undefined ? {} : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    if (raw && r.ok) return r;
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(data.error || ("HTTP " + r.status));
+    return data;
+  }
+  function busy(btn, on) { btn.classList.toggle("busy", on); btn.disabled = on; btn.setAttribute("aria-busy", on ? "true" : "false"); }
+  function ago(ts) {
+    if (!ts) return "";
+    const s = Date.now() / 1000 - ts;
+    if (s < 60) return "just now";
+    if (s < 3600) return Math.round(s / 60) + " min ago";
+    if (s < 86400) return Math.round(s / 3600) + " h ago";
+    return Math.round(s / 86400) + " days ago";
+  }
+  function store(k, v) { try { localStorage.setItem(k, v); } catch (e) { /* private window */ } }
+  function load(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
+
+  // ---------- where he speaks ----------
+  function where() { return $("where-robot").checked && view.port ? "robot" : "pc"; }
+  function syncWhere() {
+    const plugged = !!view.port;
+    $("where-robot").disabled = !plugged;
+    if (!plugged) $("where-pc").checked = true;
+    else if (load("teach.where") !== "pc") $("where-robot").checked = true;
+    $("link").classList.toggle("on", plugged);
+    $("link-text").textContent = plugged ? "Masoud on " + view.port : "Masoud unplugged: he plays here";
+  }
+  document.querySelectorAll('input[name="where"]').forEach((r) => r.addEventListener("change", () => store("teach.where", r.value)));
+
+  let player = null;
+  async function sayIt(text, raw, btn) {
+    if (!text.trim()) return;
+    if (btn) busy(btn, true);
+    try {
+      const w = where();
+      const r = await api("/api/voice", { text, raw: !!raw, where: w }, true);
+      if (w === "robot") { toast("He's saying it on the robot."); return; }
+      const blob = await r.blob();
+      if (player) player.pause();
+      player = new Audio(URL.createObjectURL(blob));
+      await player.play();
+    } catch (e) {
+      toast("He couldn't say it: " + e.message + ". Is the internet on?", true);
+    } finally { if (btn) busy(btn, false); }
+  }
+  function playMine(id) {
+    if (player) player.pause();
+    player = new Audio("/api/teach/audio?id=" + encodeURIComponent(id));
+    player.play().catch(() => toast("That recording is gone.", true));
+  }
+
+  // ---------- the situation ----------
+  function taughtFor(c) { return view.entries.find((e) => e.concept === c); }
+  function pickConcept(skip) {
+    const all = view.concepts || [];
+    const fresh = all.filter((c) => !taughtFor(c) && c !== skip);
+    const pool = fresh.length ? fresh : all.filter((c) => c !== skip);
+    concept = pool[Math.floor(Math.random() * pool.length)] || "";
+    showSituation();
+  }
+  function showSituation() {
+    const h = $("sit-title"), done = view.entries.filter((e) => e.concept).length;
+    if (free) {
+      h.textContent = "Talk about anything"; h.classList.add("free");
+      $("sit-eyebrow").textContent = "Free talk";
+      $("sit-taught").textContent = "";
+      $("sit-help").textContent = "Your day, a story, a joke: talk like you talk at home. He learns your words and how you put things.";
+      $("next").disabled = true;
+    } else {
+      h.textContent = concept || "…"; h.classList.remove("free");
+      $("sit-eyebrow").textContent = "Say it your way";
+      const had = taughtFor(concept);
+      if (had) bidiInto($("sit-taught"), "You taught this: “" + had.text + "”. Say it again to replace it.");
+      else $("sit-taught").textContent = "";
+      $("sit-help").textContent = "Say it the way you would with a friend, in your Derja. Masoud keeps your words and says it like you from now on.";
+      $("next").disabled = false;
+    }
+    $("sit-count").textContent = (view.concepts || []).length ? done + " / " + view.concepts.length + " taught" : "";
+  }
+  $("next").addEventListener("click", () => pickConcept(concept));
+  document.querySelectorAll('input[name="topic"]').forEach((r) => r.addEventListener("change", () => { free = r.value === "free"; showSituation(); }));
+
+  // ---------- recording ----------
+  const meter = $("meter");
+  for (let i = 0; i < 28; i++) meter.appendChild(document.createElement("i"));
+  function setState(text, time) {
+    const s = $("rec-state"); s.textContent = text;
+    if (time != null) { const t = el("span", "time", time); s.appendChild(t); }
+  }
+  function fmt(s) { s = Math.floor(s); return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0"); }
+
+  async function start() {
+    if (busyRec || recording) return;
+    if (!navigator.mediaDevices || !window.MediaRecorder) { toast("This browser can't record. Use Edge or Chrome.", true); return; }
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+    } catch (e) {
+      toast("No microphone: allow it in the address bar (the camera/mic icon), then press again.", true); return;
+    }
+    api("/api/teach/recording", { on: true }).catch(() => {});
+    closeWord();
+    const type = MediaRecorder.isTypeSupported("audio/webm;codecs=opus") ? "audio/webm;codecs=opus" : "";
+    recorder = new MediaRecorder(stream, type ? { mimeType: type } : undefined);
+    const chunks = [];
+    recorder.ondataavailable = (e) => { if (e.data && e.data.size) chunks.push(e.data); };
+    recorder.onstop = () => send(new Blob(chunks, { type: recorder.mimeType || "audio/webm" }), (performance.now() - t0) / 1000);
+    recorder.start(250);
+    recording = true; t0 = performance.now();
+    const mic = $("mic"); mic.setAttribute("aria-pressed", "true"); $("mic-label").textContent = "Stop recording";
+    $("recorder").classList.add("recording");
+    setState("Recording", "0:00");
+    tick = setInterval(() => {
+      const s = (performance.now() - t0) / 1000;
+      setState("Recording", fmt(s));
+      if (s >= MAX) stop();
+    }, 250);
+    try {
+      ctx = new AudioContext();
+      const an = ctx.createAnalyser(); an.fftSize = 512;
+      ctx.createMediaStreamSource(stream).connect(an);
+      const buf = new Uint8Array(an.fftSize), bars = meter.children, hist = new Array(bars.length).fill(0);
+      const draw = () => {
+        an.getByteTimeDomainData(buf);
+        let peak = 0; for (let i = 0; i < buf.length; i++) peak = Math.max(peak, Math.abs(buf[i] - 128));
+        hist.push(Math.min(1, peak / 64)); hist.shift();
+        for (let i = 0; i < bars.length; i++) bars[i].style.height = (4 + hist[i] * 30) + "px";
+        raf = requestAnimationFrame(draw);
+      };
+      draw();
+    } catch (e) { /* no meter: still records */ }
+  }
+  function stop() {
+    if (!recording) return;
+    recording = false; clearInterval(tick); cancelAnimationFrame(raf);
+    try { recorder.stop(); } catch (e) { /* already stopped */ }
+    stream.getTracks().forEach((t) => t.stop());
+    if (ctx) ctx.close().catch(() => {});
+    Array.from(meter.children).forEach((b) => (b.style.height = "4px"));
+    const mic = $("mic"); mic.setAttribute("aria-pressed", "false"); $("mic-label").textContent = "Start recording";
+    $("recorder").classList.remove("recording");
+  }
+  function b64(blob) {
+    return new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(blob); });
+  }
+  async function send(blob, seconds) {
+    if (seconds < 0.5 || blob.size < 1500) { setState("Too short: press, talk, then press again"); api("/api/teach/recording", { on: false }).catch(() => {}); return; }
+    busyRec = true; $("mic").disabled = true;
+    setState("Writing it down…");
+    try {
+      const got = await api("/api/teach/hear", { audio: await b64(blob) });
+      if (rec && rec.id !== got.id) api("/api/teach/discard", { id: rec.id }).catch(() => {});
+      rec = got;
+      $("heard").value = got.text || "";
+      renderChips();
+      $("result").classList.add("show");
+      setState(got.text ? "Check what he heard" : "He couldn't make it out: type it, or try again");
+      $("heard").focus();
+    } catch (e) {
+      const why = e.message === "silent" ? "He heard nothing. Is the right microphone on?" : e.message === "too short" ? "Too short. Say a bit more." : "Couldn't write it down: " + e.message;
+      setState("Press and talk"); toast(why, true);
+    } finally { busyRec = false; $("mic").disabled = false; }
+  }
+  $("mic").addEventListener("click", () => (recording ? stop() : start()));
+  document.addEventListener("keydown", (e) => {
+    if (e.code !== "Space" || e.repeat) return;
+    const tag = (e.target && e.target.tagName) || "";
+    if (/INPUT|TEXTAREA|BUTTON|SELECT|A/.test(tag)) return;
+    e.preventDefault(); recording ? stop() : start();
+  });
+
+  // ---------- the words of what you said ----------
+  function wordsOf(text) {
+    return Array.from(new Set((text.match(/[ء-يًّ-ْ]{2,}/g) || [])));
+  }
+  let chipT = 0;
+  $("heard").addEventListener("input", () => { clearTimeout(chipT); chipT = setTimeout(renderChips, 250); });
+  function renderChips() {
+    const box = $("chips"); box.textContent = "";
+    for (const w of wordsOf($("heard").value)) {
+      const b = el("button", "chip" + (view.lexicon[w] ? " known" : ""), w);
+      b.type = "button"; b.lang = "ar"; b.setAttribute("aria-expanded", w === word ? "true" : "false");
+      b.setAttribute("aria-controls", "word-panel");
+      if (view.lexicon[w]) b.title = "He says it like " + view.lexicon[w];
+      b.addEventListener("click", () => openWord(w));
+      box.appendChild(b);
+    }
+  }
+  function openWord(w) {
+    word = w; $("wp-word").textContent = w; $("tries").textContent = "";
+    const now = view.lexicon[w];
+    $("wp-note").textContent = now ? "He says it like «" + now + "» now. Match your voice to check it." : "Hear his version, or let him compare spellings against your recording.";
+    $("word-panel").classList.add("show"); renderChips();
+  }
+  function closeWord() { word = ""; $("word-panel").classList.remove("show"); renderChips(); }
+  $("wp-close").addEventListener("click", closeWord);
+  $("wp-hear").addEventListener("click", () => sayIt(word, false, $("wp-hear")));
+  $("wp-match").addEventListener("click", async () => {
+    if (!rec || !word) return;
+    const btn = $("wp-match"); busy(btn, true);
+    $("wp-note").textContent = "Saying «" + word + "» in different spellings and comparing each with your voice… (about 10 s)";
+    $("tries").textContent = "";
+    try {
+      const got = await api("/api/teach/match", { id: rec.id, word });
+      const best = got.tries.length ? got.tries[0].distance : 1;
+      $("wp-note").textContent = got.tries.length ? "Closest to you first. Hear them, keep the one that sounds like you." : "He found no spelling to try.";
+      got.tries.forEach((t, i) => {
+        const li = el("li", i === 0 ? "best" : "");
+        const say = el("span", "say", t.say); say.lang = "ar";
+        const hear = el("button", "btn icon"); hear.type = "button"; hear.appendChild(svgUse("i-play"));
+        hear.setAttribute("aria-label", "Hear " + t.say);
+        hear.addEventListener("click", () => sayIt(t.say, true, hear));
+        const keep = el("button", "btn", got.now === t.say ? "Kept" : "Keep"); keep.type = "button";
+        keep.disabled = got.now === t.say;
+        keep.addEventListener("click", async () => {
+          try {
+            view.lexicon = await api("/api/lexicon", { word: got.word, say: t.say });
+            toast("He says «" + got.word + "» like «" + t.say + "» now.");
+            Array.from($("tries").querySelectorAll("li .btn:not(.icon)")).forEach((b) => { b.textContent = "Keep"; b.disabled = false; });
+            keep.textContent = "Kept"; keep.disabled = true; got.now = t.say; renderChips();
+          } catch (e) { toast("Couldn't keep it: " + e.message, true); }
+        });
+        const close = el("div", "close");
+        const pct = Math.round(100 * best / Math.max(t.distance, 1e-6));
+        const bar = el("span", "bar"); const fill = el("i"); fill.style.width = pct + "%"; bar.appendChild(fill);
+        close.append(el("span", "", i === 0 ? "Closest to you" : pct + "% as close"), bar);
+        if (got.now === t.say) close.appendChild(el("span", "tag now", "what he says now"));
+        else if (i === 0) close.appendChild(el("span", "tag", "best"));
+        li.append(say, hear, keep, close);
+        $("tries").appendChild(li);
+      });
+    } catch (e) {
+      $("wp-note").textContent = "Couldn't compare: " + e.message;
+    } finally { busy(btn, false); }
+  });
+
+  // ---------- keep it ----------
+  $("play-mine").addEventListener("click", () => rec && playMine(rec.id));
+  $("hear-him").addEventListener("click", () => sayIt($("heard").value, false, $("hear-him")));
+  $("discard").addEventListener("click", () => {
+    if (rec) api("/api/teach/discard", { id: rec.id }).catch(() => {});
+    rec = null; $("result").classList.remove("show"); closeWord(); setState("Press and talk"); $("mic").focus();
+  });
+  $("save").addEventListener("click", async () => {
+    const text = $("heard").value.trim();
+    if (!rec) return;
+    if (!/[؀-ۿ]/.test(text)) { toast("Write what you said in Arabic letters first.", true); $("heard").focus(); return; }
+    const btn = $("save"); busy(btn, true);
+    try {
+      const got = await api("/api/teach/save", { id: rec.id, text, concept: free ? "" : concept });
+      take(got);
+      rec = null; $("result").classList.remove("show"); closeWord();
+      toast(free ? "Kept. He learns your words from it." : "Kept. When he means “" + concept + "”, he says it your way.");
+      setState("Press and talk");
+      if (!free) pickConcept(concept);
+      if (got.studying) watchStudy();
+      $("mic").focus();
+    } catch (e) { toast("Couldn't keep it: " + e.message, true); }
+    finally { busy(btn, false); }
+  });
+
+  // ---------- what he learned ----------
+  let shown = "";
+  function take(v) {
+    view = Object.assign(view, v);
+    syncWhere();
+    const sig = JSON.stringify([view.entries.map((e) => e.id + e.t), view.style, view.studying, view.words.map((w) => w.word + w.count)]);
+    if (sig === shown) return;                       // nothing new: keep the lists (and your keyboard focus) as they are
+    shown = sig;
+    renderStyle(); renderPhrases(); renderWords(); showSituation();
+  }
+  function renderStyle() {
+    const st = view.style || {}, notes = st.notes || [];
+    const ul = $("notes"); ul.textContent = "";
+    notes.forEach((n) => { const li = el("li"); li.dir = /^[^A-Za-z]*[؀-ۿ]/.test(n) ? "rtl" : "ltr"; bidiInto(li, n); ul.appendChild(li); });
+    $("notes-empty").hidden = notes.length > 0;
+    $("style-meta").textContent = notes.length ? "From " + st.count + " phrase" + (st.count === 1 ? "" : "s") + " · " + ago(st.updated) + " · every answer he gives follows these" : "";
+    const b = $("study");
+    busy(b, !!view.studying);
+    b.disabled = !!view.studying || !view.entries.length;
+    $("study-label").textContent = view.studying ? "Studying…" : notes.length ? "Study again" : "Study now";
+  }
+  function renderPhrases() {
+    const ul = $("phrases"); ul.textContent = "";
+    $("phr-count").textContent = view.entries.length ? String(view.entries.length) : "";
+    $("phrases-empty").hidden = view.entries.length > 0;
+    for (const e of view.entries) {
+      const li = el("li");
+      li.appendChild(el("span", "what", e.concept || "Free talk"));
+      const said = el("span", "said", e.text); said.lang = "ar"; li.appendChild(said);
+      const acts = el("div", "acts");
+      const mine = el("button", "btn icon"); mine.type = "button"; mine.appendChild(svgUse("i-play")); mine.setAttribute("aria-label", "Play your recording"); mine.title = "Play your recording";
+      mine.addEventListener("click", () => playMine(e.id));
+      const his = el("button", "btn icon"); his.type = "button"; his.appendChild(svgUse("i-bot")); his.setAttribute("aria-label", "Hear him say it"); his.title = "Hear him say it";
+      const spin = el("span", "spin"); his.appendChild(spin);
+      his.addEventListener("click", () => sayIt(e.text, false, his));
+      const del = el("button", "btn icon danger"); del.type = "button"; del.appendChild(svgUse("i-trash")); del.setAttribute("aria-label", "Delete this phrase"); del.title = "Delete";
+      let armed = 0;
+      del.addEventListener("click", async () => {
+        if (!armed) {                                   // two steps: no accidental delete
+          armed = setTimeout(() => { armed = 0; del.classList.remove("primary"); del.setAttribute("aria-label", "Delete this phrase"); }, 3000);
+          del.classList.add("primary"); del.setAttribute("aria-label", "Press again to delete"); toast("Press again to delete it."); return;
+        }
+        clearTimeout(armed); armed = 0;
+        try { take(await api("/api/teach/delete", { id: e.id })); toast("Deleted."); } catch (err) { toast("Couldn't delete: " + err.message, true); }
+      });
+      acts.append(mine, his, del); li.appendChild(acts);
+      ul.appendChild(li);
+    }
+  }
+  function renderWords() {
+    const box = $("words"); box.textContent = "";
+    $("words-count").textContent = view.words.length ? String(view.words.length) : "";
+    $("words-empty").hidden = view.words.length > 0;
+    for (const w of view.words) {
+      const chip = el("span", "word"); chip.title = w.meaning + " (heard " + w.count + "×)";
+      const b = el("b", "", w.word); b.lang = "ar"; chip.appendChild(b);
+      chip.appendChild(el("span", "", w.meaning));
+      const x = el("button"); x.type = "button"; x.appendChild(svgUse("i-x")); x.setAttribute("aria-label", "Remove " + w.word);
+      x.addEventListener("click", async () => { try { take(await api("/api/teach/unlearn", { word: w.word })); toast("He forgot «" + w.word + "»."); } catch (e) { toast(e.message, true); } });
+      chip.appendChild(x); box.appendChild(chip);
+    }
+  }
+  function watchStudy() {
+    clearInterval(poll);
+    poll = setInterval(async () => {
+      try {
+        const v = await api("/api/teach");
+        take(v);
+        if (!v.studying) { clearInterval(poll); if ((v.style.notes || []).length) toast("He studied how you talk: " + v.style.notes.length + " rules."); }
+      } catch (e) { clearInterval(poll); }
+    }, 2500);
+  }
+  $("study").addEventListener("click", async () => {
+    try { await api("/api/teach/study", {}); view.studying = true; renderStyle(); watchStudy(); } catch (e) { toast(e.message, true); }
+  });
+
+  // ---------- start ----------
+  async function refresh(first) {
+    try {
+      const v = await api("/api/teach");
+      take(v);
+      if (first) { pickConcept(); if (v.studying) watchStudy(); }
+    } catch (e) {
+      $("link-text").textContent = "His talker is not running"; $("link").classList.remove("on");
+    }
+  }
+  refresh(true);
+  setInterval(() => { if (!recording && !busyRec) refresh(false); }, 6000);
+})();
+</script>
+</body>
+</html>
