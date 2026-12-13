@@ -48,10 +48,21 @@ VOICE = "fr-FR-RemyMultilingualNeural"   # English and French
 AR_VOICE = "ar-TN-HediNeural"           # Derja and Arabic: the Tunisian voice
 
 
-def tts(text, voice, out, rate="+0%", pitch="+0Hz"):
-    """rate / pitch: the voice's own prosody, e.g. "+12%" and "+28Hz" (how a mood sounds)."""
+def tts(text, voice, out, rate="+0%", pitch="+0Hz", tries=2):
+    """rate / pitch: the voice's own prosody, e.g. "+12%" and "+28Hz" (how a mood sounds).
+    Each try has a hard time limit: once the voice service's connection stalled mid-answer and
+    edge-tts waited on it forever, so every later answer queued silently behind it (2026-12-13,
+    "he's not talking anymore"). A stall is tried again once, then it raises TimeoutError."""
     import edge_tts
-    asyncio.run(edge_tts.Communicate(text, voice, rate=rate, pitch=pitch).save(str(out)))
+    limit = 20 + len(text) / 20               # a normal line takes ~3 s; 500 characters get 45 s
+    for i in range(tries):
+        try:
+            asyncio.run(asyncio.wait_for(
+                edge_tts.Communicate(text, voice, rate=rate, pitch=pitch).save(str(out)), limit))
+            return
+        except TimeoutError:
+            if i == tries - 1:
+                raise TimeoutError(f"the voice service did not answer in {limit:.0f} s") from None
 
 
 def ulaw_encode(x):

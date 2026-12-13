@@ -66,6 +66,7 @@ HOME = mh.HOME                 # MASOUD_HOME, else %LOCALAPPDATA%\masoud (masoud
 CACHE, PIDFILE, LOG = HOME / "voice", HOME / "live.pid", HOME / "live.log"
 STARTUP = Path(os.environ.get("APPDATA", "")) / "Microsoft" / "Windows" / "Start Menu" / "Programs" / "Startup" / "Masoud.lnk"
 CHAT_PORT = 8766
+STALE_ANSWER = 60               # seconds: an answer still waiting for its voice after this is skipped
 CHAT_URL = f"http://127.0.0.1:{CHAT_PORT}/"
 PAGE = Path(__file__).with_name("masoud_chat.html")
 TEACH_PAGE = Path(__file__).with_name("masoud_teach.html")
@@ -292,10 +293,15 @@ class Hub:
             time.sleep(0.05)
 
     def voice_worker(self):
-        """Render answers' voices off the chat thread, so the text shows at once."""
+        """Render answers' voices off the chat thread, so the text shows at once. An answer that
+        waited too long (the voice service was stuck) is skipped: a reply to something you said a
+        minute ago, out of the blue, only confuses."""
         while True:
-            mood, text, raw = self.voice.get()
+            mood, text, raw, asked = self.voice.get()
             self.quiet()
+            if time.time() - asked > STALE_ANSWER:
+                say_print(f"  (too late to say it now, skipped: {text})")
+                continue
             try:
                 clip = voice_clip(text, self.args.voice, self.args.pitch, mood=mood, raw=raw)
             except Exception as e:                    # no internet for the voice, ffmpeg missing...
@@ -342,7 +348,7 @@ class Hub:
                 self.add("you", text, "chat", source="voice")
                 self.add("masoud", said, "lesson", mood=mood)
                 if self.port:
-                    self.voice.put((mood, said, True))     # a try is said exactly as spelled
+                    self.voice.put((mood, said, True, time.time()))   # a try is said exactly as spelled
                 return
         if ARABIC.search(text):
             self.to_learn.append(text)
@@ -398,7 +404,7 @@ class Hub:
         ev = self.add("masoud", said, kind, mood=mood, mind=mm.LABELS.get(used),
                       seconds=round(seconds, 1), cid=cid, voiceless=not plugged, **extra)
         if plugged:
-            self.voice.put((mood, said, False))
+            self.voice.put((mood, said, False, time.time()))
         return ev
 
     def poke(self, key):
@@ -544,7 +550,7 @@ class ChatServer(BaseHTTPRequestHandler):
             if not text:
                 raise ValueError("nothing to say")
             if body.get("where") == "robot" and hub.port:
-                hub.voice.put((mood, text, raw))
+                hub.voice.put((mood, text, raw, time.time()))
                 return self.send(200, {"where": "robot"})
             clip = voice_clip(text, hub.args.voice, hub.args.pitch, mood=mood, raw=raw)
             return self.send(200, wav_of(clip), "audio/wav")
