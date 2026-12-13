@@ -13,8 +13,17 @@
 // The output rests at 0 V when quiet and fades up to mid level around each
 // sound, so no current flows through a direct speaker in silence, no pop.
 //
-//   LEDC     10-bit PWM on GPIO25 at 78.125 kHz (80 MHz / 1024), far above hearing
-//   timer    16 kHz sample interrupt, writes the next sample as the duty
+//   MCPWM    10-bit PWM on GPIO25 at 78.125 kHz (80 MHz / 1024), far above hearing
+//   clock    the PWM's own period-start interrupt (on core 0, away from the screen) leaves a
+//            smoothed value for every period: the 16 kHz samples are taken to 64 kHz by two
+//            half-band filters, then drawn as straight lines.
+//
+// Why: the first v2 firmware wrote a sample from a 16 kHz timer into an LEDC PWM, which only
+// takes a new duty at a period start (12.8 us): samples lasted 4 or 5 periods in a fixed
+// pattern, timing jitter that works like a ring modulator, the classic robot-voice effect.
+// Simulated on a Hedi sentence (D:/masoud/tmp/sim_dac.py): junk 30 dB under the voice and
+// copies of it at 8-20 kHz only 16 dB down. Smoothed, one value per period: 53 dB and 34 dB.
+// 'i' switches to a plain staircase for a listening A/B, 'p' prints the interrupt's cost.
 //
 // Two sources, the stream wins:
 //   * chirps synthesized right here, one per mood (no PC needed)
@@ -26,6 +35,8 @@
 #pragma once
 #include <Arduino.h>
 #include <driver/gpio.h>
+#include <esp_cpu.h>
+#include <driver/mcpwm_prelude.h>   // the speaker PWM: double-buffered, one value per period
 
 // Talk only: the mood chirps are off unless built with -DMASOUD_CHIRPS=1.
 // His voice then comes only from the PC (tools/masoud_live.py speaks each mood).
@@ -94,7 +105,6 @@ static bool gotData = false;
 static uint16_t outstanding = 0;
 static uint16_t rxSinceCredit = 0;
 static uint32_t lastAudio = 0;
-static hw_timer_t *timer = nullptr;
 
 // Text riding inside a stream (lyrics): an audio byte is never 0, so 0x00 starts a
 // record "0x00 kind len text". Each record is stamped with the number of samples
@@ -130,9 +140,10 @@ static inline uint8_t synth() {
   return 128 + (int8_t)(((v * env) >> 8) * vol >> 8);
 }
 
-static void ARDUINO_ISR_ATTR onSample() {
-  portENTER_CRITICAL_ISR(&mux);
-  int16_t v;                                 // this sample, 16-bit
+// The next 16 kHz sample (stream, held level or chirp), with the bookkeeping the rest of the
+// firmware reads: hist (screen spectrum), peak (talking eyes), played (lyrics), bias.
+static inline int16_t IRAM_ATTR nextSample() {
+  int16_t v;
   if (playing) {
     uint16_t t = tail;
     if (head != t) { v = ULAW[ring[t]]; tail = t + 1 == RING ? 0 : t + 1; last = v; played++; }
@@ -147,9 +158,110 @@ static void ARDUINO_ISR_ATTR onSample() {
   // ramp to the midpoint (512 of 1023) over 16 ms around a sound so there is no click
   if (playing || streaming || song || left) { if (bias < 512) bias += 2; }
   else if (bias) bias -= 2;
-  int32_t out = (v >> 6) + (int32_t)bias;
+  return v;
+}
+
+// ---- the output stage: MCPWM, a smoothed value on every period ----------------------------
+//
+// Why MCPWM and not LEDC: LEDC treats every duty change as a little fade with a busy bit
+// that clears somewhere after the next period starts (measured: 20-50% of per-period writes
+// found it busy, even locked to its own overflow interrupt), and its period is not exactly
+// 1024 ticks, so a separate timer slides across it ~170 times a second. MCPWM is made for
+// this: the compare value is double-buffered and taken at every period start (TEZ), and the
+// period-start interrupt is the sample clock, so every write lands in its own period.
+// 80 MHz / 1024 = 78.125 kHz, 10 bits. The 16 kHz samples go 16 -> 32 -> 64 kHz through two
+// half-band filters, then straight lines between the 64 kHz points, one value per period.
+static const int16_t HB12[6] = {20556, -6079, 2825, -1310, 501, -109};   // half-band, Q15
+static const int16_t HB4[2] = {18774, -2390};
+static int16_t dl16[12], dl32[4];             // newest last; the midpoints sit between the middle two
+static int16_t mid32 = 0, mid64 = 0, segA = 0, segB = 0, raw = 0;
+static bool odd32 = false, odd64 = false;
+static uint32_t phase = 0;                    // fraction of the way from segA to segB, 0.32
+const uint32_t STEP = 3518437209UL;           // 64000 / 78125 * 2^32: 64 kHz points per period
+const uint32_t PERIOD = 1024;                 // ticks of 80 MHz: 78.125 kHz
+static volatile bool smooth = true;           // false: a plain 16 kHz staircase (for an A/B)
+static mcpwm_timer_handle_t pwmTimer = nullptr;
+static mcpwm_cmpr_handle_t pwmCmp = nullptr;
+static volatile uint32_t isrCycles = 0, isrMax = 0, isrCount = 0;
+static volatile esp_err_t pwmErr = ESP_OK;
+
+static inline int16_t clamp16(int32_t a) { return a > 32767 ? 32767 : a < -32768 ? -32768 : a; }
+
+static inline int16_t IRAM_ATTR next32() {    // 16 -> 32 kHz: a sample, then the midpoint after it
+  odd32 = !odd32;
+  if (!odd32) return mid32;
+  raw = nextSample();
+  memmove(dl16, dl16 + 1, sizeof dl16 - sizeof dl16[0]);
+  dl16[11] = raw;
+  int32_t a = 0;                              // worst case 2.04e9: fits
+  for (int j = 0; j < 6; j++) a += (int32_t)HB12[j] * ((int32_t)dl16[5 - j] + dl16[6 + j]);
+  mid32 = clamp16(a >> 15);
+  return dl16[5];
+}
+
+static inline int16_t IRAM_ATTR next64() {    // 32 -> 64 kHz, the same way
+  odd64 = !odd64;
+  if (!odd64) return mid64;
+  dl32[0] = dl32[1]; dl32[1] = dl32[2]; dl32[2] = dl32[3]; dl32[3] = next32();
+  int32_t a = (int32_t)HB4[0] * ((int32_t)dl32[1] + dl32[2]) + (int32_t)HB4[1] * ((int32_t)dl32[0] + dl32[3]);
+  mid64 = clamp16(a >> 15);
+  return dl32[1];
+}
+
+// Every period start: work out the value for the NEXT period and leave it in the shadow
+// register, which the hardware takes at the next period start. No race, no busy bit.
+static bool IRAM_ATTR onPeriodStart(mcpwm_timer_handle_t, const mcpwm_timer_event_data_t *, void *) {
+  uint32_t c0 = esp_cpu_get_cycle_count();
+  portENTER_CRITICAL_ISR(&mux);
+  uint32_t was = phase;
+  phase += STEP;
+  if (phase < was) { segA = segB; segB = next64(); }
+  int32_t s = smooth ? segA + (((int32_t)(segB - segA) * (int32_t)(phase >> 18)) >> 14) : raw;
+  int32_t out = (s >> 6) + (int32_t)bias;
   portEXIT_CRITICAL_ISR(&mux);
-  ledcWrite(SPEAKER_PIN, out < 0 ? 0 : out > 1023 ? 1023 : out);
+  mcpwm_comparator_set_compare_value(pwmCmp, out < 0 ? 0 : out > 1023 ? 1023 : out);
+  uint32_t dc = esp_cpu_get_cycle_count() - c0;
+  isrCycles += dc;
+  isrCount++;
+  if (dc > isrMax) isrMax = dc;
+  return false;
+}
+
+static volatile bool pwmReady = false;
+static void pwmTask(void *) {                 // an interrupt belongs to the core that sets it up: core 0
+  esp_err_t e = ESP_OK;
+  mcpwm_timer_config_t tc = {};
+  tc.group_id = 0;
+  tc.clk_src = MCPWM_TIMER_CLK_SRC_DEFAULT;
+  tc.resolution_hz = 80000000;
+  tc.count_mode = MCPWM_TIMER_COUNT_MODE_UP;
+  tc.period_ticks = PERIOD;
+  if (e == ESP_OK) e = mcpwm_new_timer(&tc, &pwmTimer);
+  mcpwm_oper_handle_t oper = nullptr;
+  mcpwm_operator_config_t oc = {};
+  oc.group_id = 0;
+  if (e == ESP_OK) e = mcpwm_new_operator(&oc, &oper);
+  if (e == ESP_OK) e = mcpwm_operator_connect_timer(oper, pwmTimer);
+  mcpwm_comparator_config_t cc = {};
+  cc.flags.update_cmp_on_tez = true;          // double-buffered: taken at each period start
+  if (e == ESP_OK) e = mcpwm_new_comparator(oper, &cc, &pwmCmp);
+  mcpwm_gen_handle_t gen = nullptr;
+  mcpwm_generator_config_t gc = {};
+  gc.gen_gpio_num = SPEAKER_PIN;
+  if (e == ESP_OK) e = mcpwm_new_generator(oper, &gc, &gen);
+  if (e == ESP_OK) e = mcpwm_comparator_set_compare_value(pwmCmp, 0);   // quiet = 0 V
+  if (e == ESP_OK) e = mcpwm_generator_set_action_on_timer_event(gen,
+      MCPWM_GEN_TIMER_EVENT_ACTION(MCPWM_TIMER_DIRECTION_UP, MCPWM_TIMER_EVENT_EMPTY, MCPWM_GEN_ACTION_HIGH));
+  if (e == ESP_OK) e = mcpwm_generator_set_action_on_compare_event(gen,
+      MCPWM_GEN_COMPARE_EVENT_ACTION(MCPWM_TIMER_DIRECTION_UP, pwmCmp, MCPWM_GEN_ACTION_LOW));
+  mcpwm_timer_event_callbacks_t cbs = {};
+  cbs.on_empty = onPeriodStart;
+  if (e == ESP_OK) e = mcpwm_timer_register_event_callbacks(pwmTimer, &cbs, nullptr);
+  if (e == ESP_OK) e = mcpwm_timer_enable(pwmTimer);
+  if (e == ESP_OK) e = mcpwm_timer_start_stop(pwmTimer, MCPWM_TIMER_START_NO_STOP);
+  pwmErr = e;
+  pwmReady = true;
+  vTaskDelete(nullptr);
 }
 
 static void begin() {
@@ -158,12 +270,27 @@ static void begin() {
     int t = (((u & 0x0F) << 3) + 0x84) << ((u & 0x70) >> 4);
     ULAW[i] = (u & 0x80) ? 0x84 - t : t - 0x84;
   }
-  ledcAttach(SPEAKER_PIN, 78125, 10);
-  ledcWrite(SPEAKER_PIN, 0);                                            // quiet = 0 V
+  xTaskCreatePinnedToCore(pwmTask, "audio", 4096, nullptr, configMAX_PRIORITIES - 1, nullptr, 0);
+  while (!pwmReady) delay(1);
   gpio_set_drive_capability((gpio_num_t)SPEAKER_PIN, GPIO_DRIVE_CAP_3);  // strongest drive for a bare speaker
-  timer = timerBegin(4000000);                                          // 4 MHz tick
-  timerAttachInterrupt(timer, &onSample);
-  timerAlarm(timer, 4000000 / RATE, true, 0);                           // every 62.5 us
+  if (pwmErr != ESP_OK) Serial.printf("audio: MCPWM failed (%s): no sound\n", esp_err_to_name(pwmErr));
+}
+
+static void setSmooth(bool on) { smooth = on; }
+static bool isSmooth() { return smooth; }
+// "audio: smooth on, 78125 values/s, interrupt 2.1 us (16% of core 0), max 4.0 us"
+static void printStats() {
+  static uint32_t since = 0;
+  portENTER_CRITICAL(&mux);
+  uint32_t cyc = isrCycles, n = isrCount, mx = isrMax;
+  isrCycles = isrCount = isrMax = 0;
+  portEXIT_CRITICAL(&mux);
+  uint32_t now = millis(), ms = now - since;
+  since = now;
+  float mhz = getCpuFrequencyMhz(), avg = n ? cyc / (float)n / mhz : 0;
+  Serial.printf("audio: smooth %s, %.0f values/s, interrupt %.2f us (%.0f%% of core 0), max %.2f us%s\n",
+                smooth ? "on" : "off", ms ? n * 1000.0f / ms : 0.f, avg, avg * 78125 / 1e4, mx / mhz,
+                pwmErr == ESP_OK ? "" : "  MCPWM FAILED");
 }
 
 // Play a chirp (ignored while speech is streaming).

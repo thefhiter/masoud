@@ -113,13 +113,13 @@ def bare(w):
 
 def rule_variants(word):
     """Spellings to try without any AI: as written, a sukun on the first letter (Derja drops
-    the first short vowel: نْحِب), short vowels on the first letter, and final ة as ا."""
+    the first short vowel: نْحِب), short vowels on the first letter, and final ة as ه."""
     b = bare(word)
     out = [word, b]
     if len(b) >= 3:
         out += [b[0] + "ْ" + b[1:], b[0] + "ِ" + b[1:]]
     if b.endswith("ة"):
-        out.append(b[:-1] + "ا")
+        out.append(b[:-1] + dj.TA_SAY)
     return out
 
 

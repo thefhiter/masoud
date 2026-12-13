@@ -268,6 +268,8 @@ void loop() {
     if (c == audio::START) { audio::beginStream(); break; }   // the rest is speech
     if (c == 0x05) { Serial.println(F("MASOUD v2 16000 mulaw")); continue; }  // "who are you?": name and sound format
     if (c == 't') { audio::testTone(); Serial.println(F("TEST TONE: 1 kHz for 1.5 s")); continue; }
+    if (c == 'p') { audio::printStats(); continue; }
+    if (c == 'i') { audio::setSmooth(!audio::isSmooth()); audio::printStats(); continue; }
     if (c == 'v') { startShow(); continue; }
     if (c == 'f') { stopShow(); continue; }
     if (c == 0x02) { readTitle(); continue; }

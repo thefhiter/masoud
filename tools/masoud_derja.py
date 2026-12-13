@@ -137,12 +137,13 @@ def teach(word, say):
     return lex
 
 
-TA_RULE = True     # a word-final ة is said "a" in Derja (برشة, شنوّة), never formal Arabic's "-at" / "-ah"
+TA_RULE = True     # a word-final ة is not read as formal Arabic's "-at": the voice gets TA_SAY instead
+TA_SAY = "ه"       # the user's choice (2026-12-13): ه, so Hedi ends شنوّة / برشة on a soft "-ah" (was ا, "-a")
 
 
 def spoken(text):
     """The text as the voice should read it: every taught word respelled (multi-word ones first,
-    a leading و / ف / ب kept), and a final ة said as ا where no taught spelling applies."""
+    a leading و / ف / ب kept), and a final ة said as TA_SAY (ه) where no taught spelling applies."""
     lex = lexicon()
     for word, say in sorted(lex.items(), key=lambda kv: -len(kv[0])):
         if " " in word or not re.search("[%s]" % AR, word):
@@ -156,7 +157,7 @@ def spoken(text):
         if pre and pre + w in lex:
             return lex[pre + w]
         if TA_RULE and len(MARKS.sub("", w)) > 2 and MARKS.sub("", w).endswith("ة"):
-            return pre + re.sub("ة[\u064B-\u0652]*$", "ا", w)
+            return pre + re.sub("ة[\u064B-\u0652]*$", TA_SAY, w)
         return pre + w
     return re.sub(r"(?<![%s\u064B-\u0652])([وفب]?)([%s][%s\u064B-\u0652ّ]*)" % (AR, AR, AR), one, text)
 
