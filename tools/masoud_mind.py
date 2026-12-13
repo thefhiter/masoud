@@ -186,11 +186,22 @@ def parse(reply):
     m = re.match(r"^\s*[\[(]\s*([nhsauzl?d])\s*[\])]\s*", reply, re.I)
     if m:
         mood, reply = m.group(1).lower(), reply[m.end():]
+    take2 = re.search(r"\[\s*[nhsauzl?d]\s*\]", reply, re.I)    # two takes in one reply, "[h] X[h] Y": the first
+    if take2 and len(reply[:take2.start()].strip()) >= 4:
+        reply = reply[:take2.start()]
     reply = re.sub(r"\s*\[[^\]\n]{1,3}\]\s*", " ", reply)        # stray tags mid-text, e.g. [ز]
     reply = re.sub(r"[\[\]]", "", reply)                              # and lone brackets
     reply = _EMOJI.sub("", reply)
     reply = re.sub(r"[*_#`~>|]", "", reply)
     reply = re.sub(r"\s+", " ", reply).strip()
+    seen, kept = set(), []                                       # and a sentence said twice, once
+    for part in re.split(r"(?<=[.!?؟])\s+", reply):
+        key = re.sub(r"\W+", "", part)
+        if key and key in seen:
+            continue
+        seen.add(key)
+        kept.append(part)
+    reply = " ".join(kept)
     return mood, reply or "ممم..."
 
 

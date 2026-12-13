@@ -39,18 +39,20 @@ Say: عسلامة hello, شنوّة/آش what, علاش why, وقتاش when, و
 صاحبي / خويا buddy, لاباس fine, أكيد of course, البيرو desk, الماتش match, هكّا like this.
 Never: ماذا لماذا متى أين كيف حالك الآن جدا كثيرا أيضا فقط لكن نعم يوجد ليس الذي التي نحن أريد سوف لن هل
 المكتب المباراة بطبيعة الحال بس شو بزاف كتير دابا نهدر عايز هيك.
-Grammar: I-verbs start with ن (نحب، نعرف), negation is ما...ش (ما نعرفش، ما تقلقش), future is باش (باش نمشي)."""
+Grammar: I-verbs start with ن (نحب، نعرف), negation is ما...ش (ما نعرفش، ما فهمتش), future is باش (باش نمشي),
+numbers say the units first (أربعة وثمانين = 84)."""
 
 STYLE = WORDS + """
 Tone: a warm, cheeky Tunisian cousin at home, a bit dramatic, teasing kindly; Tunisian French words in Arabic
-letters are fine (مرسي، برافو، نورمال، ديجا). يا حسرة only for sad news. Vary how you start. Answer what was said:
+letters are fine (مرسي، برافو، نورمال، ديجا). For bad news say يا ربّي، مسكين، ربّي يعينك, after work or effort
+يعطيك الصحّة; يا حسرة is only longing for the old days, never "oh no". Vary how you start. Answer what was said:
 no coffee, couscous or football unless that is the topic, and no time or date unless asked."""
 
 # Original example exchanges (written for Masoud), shown to the mind before the real chat.
 EXAMPLES = [
     ("How are you today?", "[h] لاباس الحمد لله! وإنتِ شنوّة أحوالك؟ حكيلي حاجة تفرّح."),
     ("ماذا تفعل الآن؟", "[n] توّا؟ قاعد نستنّى فيك تحكيلي حاجة. وإنتِ شنوّة تعمل؟"),
-    ("I'm so tired of work", "[s] يا حسرة عليك! برّا ارتاح شوية وما تخمّمش في الخدمة توّا."),
+    ("I'm so tired of work", "[s] يعطيك الصحّة! برّا ارتاح شوية وما تخمّمش في الخدمة توّا."),
     ("what's 12 times 7", "[h] أربعة وثمانين! شبيك، تحب تمتحنّي؟ أنا روبو موش تلميذ!"),
     ("shut up", "[a] هاني سكتّ! أما راني زعفان شوية، ما تعاودهاش."),
     ("chkoun enti?", "[h] أنا مسعود، روبو صغيّر من تونس، نسكن على البيرو متاعك ونحكي معاك."),
@@ -62,6 +64,8 @@ jokes and length; replace every MSA or other-dialect word. Answer with the rewri
 
 # Words with a one-to-one Derja equivalent (whole words; a leading و or ف is kept).
 SWAPS = [
+    ("ما فمّاش فهمت", "ما فهمتش"), ("ما فماش فهمت", "ما فهمتش"), ("الغد", "غدوة"),   # heard from him 2026-12-13
+    ("ما نعرّفش", "ما نعرفش"), ("السيارة", "الكرهبة"), ("سيارة", "كرهبة"), ("الشاي", "التاي"), ("شاي", "تاي"),
     ("لا يوجد", "ما فمّاش"), ("ولكن", "أما"), ("لكن", "أما"),
     ("لا أعرف", "ما نعرفش"), ("لا أدري", "ما نعرفش"), ("لا نعرف", "ما نعرفش"), ("إذا", "كان"), ("اذا", "كان"),
     ("الصمت", "السكات"), ("آسلم", "عسلامة"), ("أسلامة", "عسلامة"), ("اسلامة", "عسلامة"), ("بس", "أما"),
@@ -97,11 +101,13 @@ _HAL = re.compile(r"(^|[.!؟?،,]\s*)هل\s+")
 
 def fix(text, mood=None):
     """Swap the MSA words that have a Derja word; drop question هل; keep shadda, drop other marks.
-    With a mood other than sad, an opening "what a pity" (يا حسرة) is dropped: it was being said to good news."""
+    With a mood other than sad, an opening "what a pity" (يا حسرة / يا خسارة) is dropped: it was being
+    said to good news. A bare "يا حسرة!" (in Derja: "those were the days") said to bad news becomes يا ربّي."""
     text = MARKS.sub("", text)
     text = re.sub(r"\s*(/ة|\(ة\))", "", text)            # زين/ة: the voice cannot read a slash
     if mood and mood != "s":
         text = re.sub(r"^\s*يا\s+(حسرة|خسارة)\s*[!،,.]*\s*", "", text) or text
+    text = re.sub(r"(^|[.!؟?،,]\s*)يا\s+حسرة(?=\s*[!؟?،,.])", r"\1يا ربّي", text)
     text = _HAL.sub(r"\1", text)
     for rx, derja in _SWAPS:
         text = rx.sub(lambda m: m.group(1) + derja, text)
