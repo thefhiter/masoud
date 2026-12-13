@@ -204,12 +204,16 @@ class Ear:
 
     def listen(self):
         import sounddevice as sd
+        told = False                               # say it once, not every 30 s all night
         while True:
             self.device, self.mic_name, lv = pick_mic(self.prefer)
             if self.device is None or lv <= SILENT:
-                log(f"ear: every microphone is silent (muted?); trying again in 30 s ({self.mic_name}, level {lv:.5f})")
+                if not told:
+                    log(f"ear: every microphone is silent (muted?); checking every 30 s ({self.mic_name}, level {lv:.5f})")
+                    told = True
                 time.sleep(30)
                 continue
+            told = False
             log(f"ear: listening on {self.mic_name} (level {lv:.4f}); mode {self.mode}"
                 + (": call him مسعود to start" if self.mode == "name" else ""))
             try:
