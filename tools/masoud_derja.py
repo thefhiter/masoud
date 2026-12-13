@@ -137,15 +137,28 @@ def teach(word, say):
     return lex
 
 
+TA_RULE = True     # a word-final ة is said "a" in Derja (برشة, شنوّة), never formal Arabic's "-at" / "-ah"
+
+
 def spoken(text):
-    """The text as the voice should read it: every taught word respelled (longest first,
-    whole words, a leading و / ف / ب kept)."""
-    for word, say in sorted(lexicon().items(), key=lambda kv: -len(kv[0])):
-        if re.search("[%s]" % AR, word):
-            text = re.sub(r"(?<![%s])([وفب]?)%s(?![%s])" % (AR, re.escape(word), AR), lambda m: m.group(1) + say, text)
-        else:
-            text = re.sub(r"\b%s\b" % re.escape(word), say, text, flags=re.I)
-    return text
+    """The text as the voice should read it: every taught word respelled (multi-word ones first,
+    a leading و / ف / ب kept), and a final ة said as ا where no taught spelling applies."""
+    lex = lexicon()
+    for word, say in sorted(lex.items(), key=lambda kv: -len(kv[0])):
+        if " " in word or not re.search("[%s]" % AR, word):
+            flags = 0 if re.search("[%s]" % AR, word) else re.I
+            text = re.sub(r"(?<![%s\w])%s(?![%s\w])" % (AR, re.escape(word), AR), say, text, flags=flags)
+
+    def one(m):
+        pre, w = m.group(1), m.group(2)
+        if w in lex:
+            return pre + lex[w]
+        if pre and pre + w in lex:
+            return lex[pre + w]
+        if TA_RULE and len(MARKS.sub("", w)) > 2 and MARKS.sub("", w).endswith("ة"):
+            return pre + re.sub("ة[\u064B-\u0652]*$", "ا", w)
+        return pre + w
+    return re.sub(r"(?<![%s\u064B-\u0652])([وفب]?)([%s][%s\u064B-\u0652ّ]*)" % (AR, AR, AR), one, text)
 
 
 # ---- what he learns from you ------------------------------------------------------------
@@ -222,9 +235,12 @@ def learn(pairs):
     return lex
 
 
-def top_learned(n=30):
+def top_learned(n=30, min_count=2):
+    """Your words he uses: heard at least min_count times (one mishearing is not a word),
+    Arabic letters only, the most used first."""
     lex = learned()
-    return sorted(lex, key=lambda w: (lex[w].get("count", 0), lex[w].get("last", "")), reverse=True)[:n]
+    ok = [w for w in lex if lex[w].get("count", 0) >= min_count and re.fullmatch("[%s\u064B-\u0652 ]+" % AR, w)]
+    return sorted(ok, key=lambda w: (lex[w].get("count", 0), lex[w].get("last", "")), reverse=True)[:n]
 
 
 def learned_block():
@@ -315,7 +331,7 @@ def main():
             print(f"{w} -> {sy}")
     elif args.learned:
         lex = learned()
-        for w in top_learned(500):
+        for w in top_learned(500, 1):
             print(f"{lex[w]['count']:3d}  {w}  = {lex[w].get('meaning', '')}")
         print(f"{len(lex)} words, from {len(heard_lines(10 ** 6))} different sentences you said")
     elif args.eval:

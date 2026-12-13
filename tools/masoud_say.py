@@ -32,16 +32,19 @@ VOICE = "fr-FR-RemyMultilingualNeural"   # English and French
 AR_VOICE = "ar-TN-HediNeural"           # Derja and Arabic: the Tunisian voice
 
 
-def tts(text, voice, out):
+def tts(text, voice, out, rate="+0%", pitch="+0Hz"):
+    """rate / pitch: the voice's own prosody, e.g. "+12%" and "+28Hz" (how a mood sounds)."""
     import edge_tts
-    asyncio.run(edge_tts.Communicate(text, voice).save(str(out)))
+    asyncio.run(edge_tts.Communicate(text, voice, rate=rate, pitch=pitch).save(str(out)))
 
 
-def to_u8(path, pitch):
+def to_u8(path, pitch, extra=None):
     """Decode anything ffmpeg reads into 8 kHz unsigned 8-bit mono for his speakers."""
     filters = []
     if pitch != 1.0:   # higher voice, same speed
         filters += [f"asetrate=24000*{pitch}", "aresample=24000", f"atempo={1 / pitch:.4f}"]
+    if extra:          # a mood's effect, e.g. the dizzy wobble
+        filters.append(extra)
     filters += ["highpass=f=300", "lowpass=f=3400",   # what 28 mm speakers can actually play
                 # as loud as possible without an amp: squash the dynamics so every
                 # syllable sits near full swing, then limit so nothing clips hard

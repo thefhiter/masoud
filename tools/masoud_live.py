@@ -57,6 +57,8 @@ import masoud_mind as mm  # noqa: E402
 import masoud_say as ms  # noqa: E402
 import masoud_derja as dj  # noqa: E402
 import masoud_ear as me  # noqa: E402
+import masoud_pron as mp  # noqa: E402
+import numpy as np  # noqa: E402
 
 HOME = Path(os.environ.get("LOCALAPPDATA", tempfile.gettempdir())) / "masoud"
 CACHE, PIDFILE, LOG = HOME / "voice", HOME / "live.pid", HOME / "live.log"
@@ -133,24 +135,46 @@ def speakable(text):
 
 
 AR_VOICE = ms.AR_VOICE                       # Arabic letters: the Tunisian voice (--ar-voice changes it)
+AR_PITCH = 1.0       # no robot pitch-up for Derja: Whisper misheard 12.5% of letters with it, 6.7% without
 ARABIC = re.compile("[\u0600-\u06FF]")
+# How each mood sounds: the voice's own speed and pitch (it follows them: calm 110 Hz, happy 132 Hz
+# and 10% quicker, sad 96 Hz and 20% slower), then the loudness after his squash-loud processing
+# (which would otherwise make every mood equally loud), and an effect.
+PROSODY = {                 # mood: (rate, pitch, gain, ffmpeg effect)
+    "n": ("+0%", "+0Hz", 1.0, None),
+    "h": ("+12%", "+28Hz", 1.0, None),            # happy: quicker, brighter
+    "s": ("-18%", "-18Hz", 0.6, None),            # sad: slow, low, soft
+    "a": ("+12%", "-8Hz", 1.0, "treble=g=5"),     # annoyed: quick, low, sharp
+    "u": ("+8%", "+45Hz", 1.0, None),             # surprised: high
+    "z": ("-28%", "-25Hz", 0.5, None),            # sleepy: slow, low, quiet
+    "l": ("-10%", "+12Hz", 0.75, None),           # in love: gentle
+    "?": ("-12%", "-8Hz", 0.85, None),            # suspicious: slow, low
+    "d": ("+0%", "+10Hz", 1.0, "vibrato=f=6:d=0.6"),   # dizzy: a wobble
+}
 
 
-def voice_clip(text, voice, pitch, cache=True):
-    """8 kHz u8 audio for text, from the cache or freshly rendered (and kept only with cache:
-    his AI-written lines are said once, so they would just pile up). Arabic letters go to the
-    Tunisian voice, with the words you taught him respelled."""
+def voice_clip(text, voice, pitch, cache=True, mood="n", raw=False):
+    """8 kHz u8 audio for text, said with the mood's feeling, from the cache or freshly rendered
+    (and kept only with cache: his AI-written lines are said once, so they would just pile up).
+    Arabic letters go to the Tunisian voice, with the words you taught him respelled (raw: as
+    spelled, for a pronunciation lesson's tries)."""
+    rate, ppitch, gain, fx = PROSODY.get(mood or "n", PROSODY["n"])
     if ARABIC.search(text):
-        voice, text = AR_VOICE, dj.spoken(text)
+        voice, pitch = AR_VOICE, AR_PITCH
+        if not raw:
+            text = dj.spoken(text)
     text = speakable(text)
-    key = hashlib.sha1(f"v3|{voice}|{pitch}|{text}".encode()).hexdigest()[:16]   # v3: louder processing
+    key = hashlib.sha1(f"v4|{voice}|{pitch}|{mood}|{text}".encode()).hexdigest()[:16]   # v4: moods
     path = CACHE / f"{key}.u8"
     if path.exists():
         return path.read_bytes()
     with tempfile.TemporaryDirectory() as tmp:
         mp3 = Path(tmp) / "say.mp3"
-        ms.tts(text, voice, mp3)
-        data = ms.to_u8(mp3, pitch)
+        ms.tts(text, voice, mp3, rate=rate, pitch=ppitch)
+        data = ms.to_u8(mp3, pitch, extra=fx)
+    if gain != 1.0:
+        a = 128 + (np.frombuffer(data, np.uint8).astype(np.float32) - 128) * gain
+        data = np.clip(a, 1, 255).astype(np.uint8).tobytes()
     if cache:
         CACHE.mkdir(parents=True, exist_ok=True)
         path.write_bytes(data)
@@ -207,7 +231,7 @@ class Muse:
         while True:
             time.sleep(2)
             hub, lang = self.hub, self.hub.lang
-            if not hub.port or hub.mind.choice == "pet" or time.time() < self.next_batch or not self.low(lang):
+            if not hub.chatty or not hub.port or hub.mind.choice == "pet" or time.time() < self.next_batch or not self.low(lang):
                 continue
             self.next_batch = time.time() + self.GAP
             try:
@@ -222,7 +246,7 @@ class Muse:
                 if hub.lang != lang:
                     break
                 try:
-                    clip = voice_clip(text, self.args.voice, self.args.pitch, cache=False)
+                    clip = voice_clip(text, self.args.voice, self.args.pitch, cache=False, mood=mood)
                 except Exception:
                     break                 # no voice now (internet?): try again with the next batch
                 with self.lock:
@@ -248,6 +272,8 @@ class Hub:
         self.todo = queue.Queue()  # jobs for the serial loop: ("face", keys) / ("speak", mood, text, clip)
         self.voice = queue.Queue()  # answers waiting for their voice, rendered in order
         self.ear = None            # masoud_ear.Ear when he listens on the microphone
+        self.teacher = None        # masoud_pron.Teacher: pronunciation lessons by voice
+        self.chatty = False        # talks on his own (greeting, chatter, mood comments)? Off: only when you talk
         self.to_learn = []         # what you said since he last learned from it
         threading.Thread(target=self.voice_worker, daemon=True).start()
 
@@ -260,10 +286,10 @@ class Hub:
     def voice_worker(self):
         """Render answers' voices off the chat thread, so the text shows at once."""
         while True:
-            mood, text = self.voice.get()
+            mood, text, raw = self.voice.get()
             self.quiet()
             try:
-                clip = voice_clip(text, self.args.voice, self.args.pitch)
+                clip = voice_clip(text, self.args.voice, self.args.pitch, mood=mood, raw=raw)
             except Exception as e:                    # no internet for the voice, ffmpeg missing...
                 say_print(f"  (could not make his voice: {e})")
                 self.add("system", "He could not find his voice (internet?).", "system")
@@ -293,10 +319,23 @@ class Hub:
                     "ear": {"mode": self.ear.mode, "mic": self.ear.mic_name, "hearing": self.ear.hearing,
                             "open": self.ear.listening_now()} if self.ear else None}
 
-    def heard(self, text):
-        """You said something to him out loud: he answers it, and every few sentences he
-        learns the Derja words you used (in the background)."""
+    def heard(self, text, pcm=None, words=None):
+        """You said something to him out loud: a pronunciation lesson ("قول برشا", then yes/no),
+        or he answers it; every few sentences he learns the Derja words you used (in the background)."""
         dj.remember_heard(text)
+        if pcm is not None and self.teacher:
+            try:
+                got = self.teacher.handle(text, pcm, words)
+            except Exception as e:
+                say_print(f"  (lesson trouble: {e})")
+                got = None
+            if got:
+                mood, said = got
+                self.add("you", text, "chat", source="voice")
+                self.add("masoud", said, "lesson", mood=mood)
+                if self.port:
+                    self.voice.put((mood, said, True))     # a try is said exactly as spelled
+                return
         if ARABIC.search(text):
             self.to_learn.append(text)
             if len(self.to_learn) >= 4:
@@ -351,7 +390,7 @@ class Hub:
         ev = self.add("masoud", said, kind, mood=mood, mind=mm.LABELS.get(used),
                       seconds=round(seconds, 1), cid=cid, voiceless=not plugged, **extra)
         if plugged:
-            self.voice.put((mood, said))
+            self.voice.put((mood, said, False))
         return ev
 
     def poke(self, key):
@@ -590,6 +629,8 @@ def live(args):
     hub = Hub(mind, args)
     say_print(f"his mind: {mm.LABELS.get(mind.describe())} (in order: {', '.join(mind.order())})")
     threading.Thread(target=mind.warm, daemon=True).start()
+    hub.chatty = bool(args.chatty or mind.cfg.get("chatty", False))
+    hub.teacher = mp.Teacher(mind, say_print)
     ear_mode = args.ear or mind.cfg.get("ear", "name")
     if ear_mode != "off":
         lang = {"tn": "ar", "ar": "ar", "en": "en", "fr": "fr"}.get(mind.language())   # auto: Whisper finds it
@@ -598,15 +639,18 @@ def live(args):
     serve_chat(hub)
     if args.open:
         webbrowser.open(CHAT_URL)
-    say_print("preparing his voice lines...")
-    voice_clip(GREETING[hub.lang], args.voice, args.pitch)
+    say_print("he talks on his own too (chatty)" if hub.chatty else "he only talks when you talk to him")
 
-    def warm_lines():                    # render (or load) every line in every language, once, in the background
+    def warm_lines():                    # render (or load) his lines once, in the background
         for lang in mm.LANGUAGES:
-            for text in [GREETING[lang], OFFLINE[lang]] + [v[lang] for v in LINES.values()] + CHATTER[lang] + [c[2] for c in CLOCK[lang]]:
+            lines = [(OFFLINE[lang], "s")]
+            if hub.chatty:
+                lines += [(GREETING[lang], "h")] + [(v[lang], MOOD_KEYS[MOOD_NAMES.index(k)]) for k, v in LINES.items()]
+                lines += [(c, "n") for c in CHATTER[lang]] + [(c[2], "n") for c in CLOCK[lang]]
+            for text, mood in lines:
                 hub.quiet()
                 try:
-                    voice_clip(text, args.voice, args.pitch)
+                    voice_clip(text, args.voice, args.pitch, mood=mood)
                 except Exception:
                     return               # offline: they render when first needed
     threading.Thread(target=warm_lines, daemon=True).start()
@@ -638,9 +682,10 @@ def live(args):
         say_print(f"Masoud found on {port.port}." + (" Type to him here, or use the chat page." if interactive else ""))
         while not hub.todo.empty():          # nothing stale from while he was away
             hub.todo.get_nowait()
-        hello = GREETING[hub.lang]
-        hub.add("masoud", hello, "auto", mood="h")
-        speak(port, voice_clip(hello, args.voice, args.pitch), hello)
+        if hub.chatty:
+            hello = GREETING[hub.lang]
+            hub.add("masoud", hello, "auto", mood="h")
+            speak(port, voice_clip(hello, args.voice, args.pitch, mood="h"), hello)
         buf, last_spoke, quiet_moods_until = b"", time.time(), 0.0
         next_chat = time.time() + args.every * random.uniform(0.7, 1.3)
         try:
@@ -654,13 +699,13 @@ def live(args):
                         hub.mood = MOOD_KEYS[MOOD_NAMES.index(mood)]
                         now = time.time()
                         you_talk = hub.ear and hub.ear.busy_hearing()   # you are talking to him: no mood comments
-                        if mood in LINES and now - last_spoke > args.quiet_gap and now > quiet_moods_until and not you_talk:
+                        if hub.chatty and mood in LINES and now - last_spoke > args.quiet_gap and now > quiet_moods_until and not you_talk:
                             got = muse.take(hub.mood, hub.lang)
                             if got:
                                 _, text, clip = got
                             else:
                                 text = LINES[mood][hub.lang]
-                                clip = voice_clip(text, args.voice, args.pitch)
+                                clip = voice_clip(text, args.voice, args.pitch, mood=hub.mood)
                             hub.add("masoud", text, "auto", mood=hub.mood)
                             speak(port, clip, f"[{mood}] {text}" + (" (ai)" if got else ""))
                             muse.said(text)
@@ -668,7 +713,7 @@ def live(args):
                             next_chat = last_spoke + args.every * random.uniform(0.7, 1.3)
                 if hub.thinking or (hub.ear and hub.ear.busy_hearing()):   # an answer is on its way, or you talk
                     next_chat = max(next_chat, time.time() + 5)
-                if args.every > 0 and time.time() > next_chat:
+                if hub.chatty and args.every > 0 and time.time() > next_chat:
                     got = muse.take("c", hub.lang)
                     if got:
                         _, text, clip = got
@@ -724,14 +769,16 @@ def main():
     ap.add_argument("--quiet-gap", type=float, default=2.0, help="seconds after speaking before he comments on a mood")
     ap.add_argument("--wait", action="store_true", help="wait for Masoud and reconnect after unplugging")
     ap.add_argument("--ear", choices=("name", "always", "off"), help="listen on the microphone (default: name)")
+    ap.add_argument("--chatty", action="store_true", help="he also talks on his own (or \"chatty\": true in mind.json)")
+    ap.add_argument("--ar-pitch", type=float, default=1.0, help="robot pitch-up for Derja (1.0 = natural, clearest)")
     ap.add_argument("--mic", help="part of the microphone's name (default: the one that hears)")
     ap.add_argument("--open", action="store_true", help="open the chat page in the browser")
     ap.add_argument("--install", action="store_true", help="start with Windows, in the background")
     ap.add_argument("--uninstall", action="store_true")
     ap.add_argument("--stop", action="store_true", help="stop the background talker")
     args = ap.parse_args()
-    global AR_VOICE
-    AR_VOICE = args.ar_voice
+    global AR_VOICE, AR_PITCH
+    AR_VOICE, AR_PITCH = args.ar_voice, args.ar_pitch
 
     if sys.stdout is None or not hasattr(sys.stdout, "write"):   # pythonw: no console, log to a file
         HOME.mkdir(parents=True, exist_ok=True)

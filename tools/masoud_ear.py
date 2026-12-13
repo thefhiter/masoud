@@ -49,7 +49,7 @@ SR, BLOCK = 16000, 480                     # 30 ms blocks
 SILENT = 2.5e-5                            # a muted mic reads ~1e-5; a live one in a quiet room 5e-5 and up
 JARVIS_PY = Path.home() / "Projects" / "jarvis" / ".venv" / "Scripts" / "python.exe"
 MODELS = Path("D:/masoud/models") if Path("D:/").exists() else None
-NAME = re.compile(r"مسعود|مسعوود|مصعود|masoud|massoud|messaoud|mas3oud|masood", re.I)
+NAME = re.compile(r"مسعود|مسعوود|مصعود|سعود|masoud|massoud|messaoud|mas3oud|masood", re.I)
 WINDOW = 45                                # seconds he keeps listening after an exchange
 # What Whisper writes when it hears silence or music (seen in Arabic and Latin).
 JUNK = re.compile(r"ترجمة|اشتركوا|اشترك في|شكرا للمشاهدة|شكراً للمشاهدة|شكرا على المشاهدة|نانسي قنقر|"
@@ -119,13 +119,15 @@ def wav_bytes(pcm):
 
 
 def groq_transcribe(wav, key, prompt, language):
+    """-> (text, [{"word", "start", "end"}]) from Groq's Whisper."""
     boundary = uuid.uuid4().hex
     for model in ("whisper-large-v3-turbo", "whisper-large-v3"):
-        fields = {"model": model, "response_format": "json", "temperature": "0", "prompt": prompt}
+        fields = [("model", model), ("response_format", "verbose_json"), ("temperature", "0"), ("prompt", prompt),
+                  ("timestamp_granularities[]", "word"), ("timestamp_granularities[]", "segment")]
         if language:
-            fields["language"] = language
+            fields.append(("language", language))
         body = b"".join(f'--{boundary}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n'.encode()
-                        for k, v in fields.items())
+                        for k, v in fields)
         body += (f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="you.wav"\r\n'
                  f"Content-Type: audio/wav\r\n\r\n").encode() + wav + f"\r\n--{boundary}--\r\n".encode()
         req = urllib.request.Request("https://api.groq.com/openai/v1/audio/transcriptions", body,
@@ -133,12 +135,13 @@ def groq_transcribe(wav, key, prompt, language):
                                       "Content-Type": f"multipart/form-data; boundary={boundary}"})
         try:
             with urllib.request.urlopen(req, timeout=20) as r:
-                return json.loads(r.read().decode()).get("text", "")
+                got = json.loads(r.read().decode())
+                return got.get("text", ""), got.get("words") or []
         except urllib.error.HTTPError as e:
             if e.code in (400, 404) and model != "whisper-large-v3":
                 continue                         # that model is gone: the other one
             raise
-    return ""
+    return "", []
 
 
 def local_transcribe(wav, prompt, language):
@@ -255,7 +258,9 @@ class Ear:
                 pcm = self.jobs.pop(0)
                 self.writing = True
             try:
-                text = self.write_down(pcm)
+                peak = float(np.max(np.abs(pcm))) or 1.0
+                pcm = pcm * min(8.0, 0.7 / peak)           # quiet mics (earbuds) come up to a good level
+                text, words = self.write_down(pcm)
             finally:
                 self.writing = False
             if not text:
@@ -266,28 +271,34 @@ class Ear:
             log(f"ear: hears: {text}")
             self.last_exchange = time.time()
             try:
-                self.on_heard(text)
+                self.on_heard(text, pcm, words)
             except Exception as e:
                 log(f"ear: could not answer: {e}")
 
     def write_down(self, pcm):
-        peak = float(np.max(np.abs(pcm))) or 1.0
-        pcm = pcm * min(8.0, 0.7 / peak)           # quiet mics (earbuds) come up to a good level
+        """-> (text, word times or None); ("", None) for nothing worth answering."""
         wav = wav_bytes(pcm)
         prompt = dj.asr_prompt()
+        words = None
         try:
-            text = groq_transcribe(wav, self.key, prompt, self.language) if self.key else local_transcribe(wav, prompt, self.language)
+            if self.key:
+                text, words = groq_transcribe(wav, self.key, prompt, self.language)
+            else:
+                text = local_transcribe(wav, prompt, self.language)
         except Exception as e:
             log(f"ear: Groq could not write it down ({e}); trying this PC")
             try:
                 text = local_transcribe(wav, prompt, self.language)
             except Exception as e2:
                 log(f"ear: could not write it down: {e2}")
-                return ""
+                return "", None
         text = re.sub(r"\s+", " ", text or "").strip()
         if len(re.sub(r"\W", "", text)) < 2 or JUNK.search(text) or text == prompt.strip():
-            return ""
-        return text
+            return "", None
+        if self.language == "ar" and not re.search("[\u0600-\u06FF]", text):
+            log(f"ear: not Arabic, dropped: {text}")      # Whisper sometimes writes noise as Icelandic
+            return "", None
+        return text, words
 
 
 def main():
@@ -313,7 +324,7 @@ def main():
     if args.test:
         import masoud_mind as mm
         mind = mm.Mind()
-        ear = Ear(lambda t: print("for him:", t), lambda: False, mind.key("groq_key", "GROQ_API_KEY"), mode="always", mic=args.mic)
+        ear = Ear(lambda t, pcm, words: print("for him:", t, [w.get("word") for w in words or []]), lambda: False, mind.key("groq_key", "GROQ_API_KEY"), mode="always", mic=args.mic)
         ear.start()
         try:
             while True:
