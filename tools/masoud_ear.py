@@ -60,6 +60,21 @@ def log(*a):
     print(*a, flush=True)
 
 
+def looped(text):
+    """Whisper on noise often repeats one made-up word ("رسكت، رسكت، رسكت،"). A person repeats
+    short words ("لا لا لا"), so only a longer word said 3+ times, or a long text of a few words
+    going round, counts as a loop."""
+    w = [x for x in re.findall(r"\w+", text) if x not in REPEATABLE]
+    if len(w) >= 3 and len(set(w)) == 1 and len(w[0]) >= 3:
+        return True
+    return len(w) >= 6 and len(set(w)) * 3 <= len(w)
+
+
+# words people really do say again and again ("باهي باهي باهي" during a lesson)
+REPEATABLE = {"باهي", "إيه", "ايه", "إي", "اي", "نعم", "يزي", "هيا", "أيا", "ايا", "برا", "شكرا", "صحيح",
+              "مسعود", "سعود", "لا", "ok", "okay", "yes", "no", "oui", "non"}
+
+
 # ---- the microphone -----------------------------------------------------------------
 
 def inputs():
@@ -298,6 +313,9 @@ class Ear:
                 return "", None
         text = re.sub(r"\s+", " ", text or "").strip()
         if len(re.sub(r"\W", "", text)) < 2 or JUNK.search(text) or text == prompt.strip():
+            return "", None
+        if looped(text):
+            log(f"ear: a Whisper loop on noise, dropped: {text}")
             return "", None
         if self.language == "ar" and not re.search("[\u0600-\u06FF]", text):
             log(f"ear: not Arabic, dropped: {text}")      # Whisper sometimes writes noise as Icelandic
