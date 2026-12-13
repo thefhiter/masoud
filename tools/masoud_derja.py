@@ -180,20 +180,42 @@ LEARNED = HOME / "derja_learned.json"
 TEACH_LOG = HOME / "teach.jsonl"        # your phrases from the Teach page (masoud_teach.py)
 STYLE_FILE = HOME / "style.json"        # the rules of how you talk, written by his mind from them
 ASR_HINT = "عسلامة، شنوّة أحوالك؟ لاباس الحمد لله. توّا، برشا، باهي، زادة، كيفاش، علاش، شبيك، يعيشك، مسعود."
-EXTRACT = """Here is what a Tunisian person said out loud, in Derja, as a speech recognizer wrote it down
-(spelling may be off):
+EXTRACT = """Here is what a Tunisian person said out loud, in Derja, as a speech recognizer wrote it down:
 {lines}
-List the Tunisian Derja words and short expressions they used, the way a Tunisian says them
-(skip Modern Standard Arabic words, names, and tiny words like و في من أنا). One per line, as:
-word = short English meaning. At most 10 lines, nothing else."""
+The recognizer often writes garbage: made-up words, real words it misheard, Modern Standard Arabic
+it guessed. List only the words and short expressions you are SURE are real, everyday Tunisian Derja,
+the way a Tunisian says them (skip MSA words, names, and tiny words like و في من أنا ها). When in
+doubt, leave it out; listing nothing is fine. One per line, as: word = short English meaning.
+At most 10 lines, nothing else."""
+# What Whisper writes for a Tunisian voice that is not Derja (seen 2026-12-13, when they ended up in his
+# learned words and he said them back): a stray ؤ glued to a word's end (برشاؤ, توّاؤ, شباباؤ: its way
+# of writing a final -a), a letter held 3+ times (بيييا), and Urdu or Persian letters (ويڈهي, چرا).
+# The Tunisian ڤ and ڨ are fine.
+FOREIGN = re.compile("[ٹڈڑںھہۃیےۓچژگک]")
+STRAY_END = re.compile(r"(?<=ا)ؤ(?=[^%sً-ْ]|$)" % AR)   # after ا only: لؤلؤ stays
+
+
+def clean_heard(text):
+    """The speech recognizer's spelling slips -> the word as said (برشاؤ -> برشا, بيييا -> بيا)."""
+    text = STRAY_END.sub("", text or "")
+    text = re.sub("([%s])\\1{2,}" % AR, r"\1", text)
+    return re.sub("،(\\s*،)+", "،", text).strip()
+
+
+def junk_word(word):
+    """A learned "word" that is really the recognizer's garbage."""
+    w = MARKS.sub("", word or "").strip()
+    return (not w or bool(FOREIGN.search(w)) or w.endswith("ؤ")
+            or bool(re.search("([%s])\\1\\1" % AR, w)) or not re.fullmatch("[%sّ ]+" % AR, w))
 
 
 def remember_heard(text):
-    if not re.search("[%s]" % AR, text or ""):
+    text = clean_heard(text)
+    if not re.search("[%s]" % AR, text):
         return
     HOME.mkdir(parents=True, exist_ok=True)
     with open(HEARD, "a", encoding="utf-8") as f:
-        f.write(json.dumps({"t": round(time.time()), "text": text.strip()}, ensure_ascii=False) + "\n")
+        f.write(json.dumps({"t": round(time.time()), "text": text}, ensure_ascii=False) + "\n")
 
 
 def forget_heard(text):
@@ -223,8 +245,10 @@ def heard_lines(n=6):
     out = []
     for row in reversed(rows):
         try:
-            t = json.loads(row)["text"].strip()
-        except (ValueError, KeyError, TypeError):
+            t = clean_heard(json.loads(row)["text"])
+        except (ValueError, KeyError, TypeError, AttributeError):
+            continue
+        if FOREIGN.search(t):                  # the recognizer was lost: not an example of how you talk
             continue
         if 4 <= len(t) <= 90 and t not in out:
             out.append(t)
@@ -253,7 +277,8 @@ def parse_learned(raw):
 def learn(pairs):
     lex, today = learned(), time.strftime("%Y-%m-%d")
     for word, meaning in pairs:
-        if not word or len(word) > 30 or not re.search("[%s]" % AR, word) or "مسعود" in word:
+        word = clean_heard(word or "")
+        if not word or len(word) > 30 or junk_word(word) or "مسعود" in word:
             continue
         e = lex.setdefault(word, {"meaning": meaning, "count": 0, "since": today})
         e["count"] += 1
@@ -267,7 +292,8 @@ def top_learned(n=30, min_count=2):
     """Your words he uses: heard at least min_count times (one mishearing is not a word),
     Arabic letters only, the most used first."""
     lex = learned()
-    ok = [w for w in lex if lex[w].get("count", 0) >= min_count and re.fullmatch("[%s\u064B-\u0652 ]+" % AR, w)]
+    ok = [w for w in lex if lex[w].get("count", 0) >= min_count and re.fullmatch("[%s\u064B-\u0652 ]+" % AR, w)
+          and not junk_word(w)]
     return sorted(ok, key=lambda w: (lex[w].get("count", 0), lex[w].get("last", "")), reverse=True)[:n]
 
 

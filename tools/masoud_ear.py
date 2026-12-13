@@ -311,7 +311,7 @@ class Ear:
             except Exception as e2:
                 log(f"ear: could not write it down: {e2}")
                 return "", None
-        text = re.sub(r"\s+", " ", text or "").strip()
+        text = dj.clean_heard(re.sub(r"\s+", " ", text or "").strip())   # برشاؤ -> برشا: never learned or said back
         if len(re.sub(r"\W", "", text)) < 2 or JUNK.search(text) or text == prompt.strip():
             return "", None
         if looped(text):
