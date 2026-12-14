@@ -170,6 +170,8 @@ def voice_clip(text, voice, pitch, cache=True, mood="n", raw=False, learned=None
     rate, ppitch, gain, fx = PROSODY.get(mood or "n", PROSODY["n"])
     if learned and ARABIC.search(text) and not (LAB and LAB.installed()):
         raise RuntimeError("his learned voice is not installed on this PC")
+    if learned and ARABIC.search(text) and LAB.proc is None and not LAB.health.get("ready"):
+        raise RuntimeError(LAB.blocked or "his learned voice is switched off: choose “Like you” first")
     if ARABIC.search(text) and not raw and LAB and (LAB.on() if learned is None else learned):
         try:
             return learned_clip(text, mood, gain, fx, cache)
