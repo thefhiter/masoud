@@ -1,0 +1,11 @@
+# Masoud's learned voice (tools/masoud_voicelab.py) runs in its own Python 3.11 venv:
+#   py -3.11 -m venv D:\masoud\voicelab\venv
+#   D:\masoud\voicelab\venv\Scripts\pip install --extra-index-url https://download.pytorch.org/whl/cpu -r tools\voicelab-requirements.txt
+# Models (downloaded once into HF_HOME; masoud_live sets it next to his home, e.g. D:\masoud\models\hf):
+#   ResembleAI/chatterbox (multilingual: ve.pt, s3gen.pt, t3_mtl23ls_v2.safetensors, tokenizer)  MIT
+#   onnx-community/chatterbox-multilingual-ONNX onnx/language_model_q4.onnx (+ _data, 354 MB)     MIT
+chatterbox-tts==0.1.7
+torch==2.6.0
+torchaudio==2.6.0
+onnxruntime>=1.20
+setuptools<81          # the Perth watermarker still imports pkg_resources

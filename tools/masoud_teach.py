@@ -155,15 +155,20 @@ def _append(e):
 def save(rid, text, concept=""):
     text = re.sub(r"\s+", " ", str(text or "")).strip()[:200]
     concept = str(concept or "").strip()[:120]
-    if not ID.match(rid or "") or not re.search("[؀-ۿ]", text):
-        raise ValueError("needs your words in Arabic letters")
+    if not ID.match(rid or "") or not (CLIPS / f"{rid}.wav").exists():
+        raise ValueError("no recording")
+    if text and not re.search("[؀-ۿ]", text):
+        raise ValueError("write the words in Arabic letters, or leave them empty")
+    # The words are optional: the recording itself teaches him (masoud_learned_voice); the words
+    # only let his mind use the phrase too.
     if concept:                                      # a situation said again: the new way replaces the old one
         for old in entries():
             if old.get("concept") == concept and old["id"] != rid:
                 delete(old["id"])
     e = {"id": rid, "t": round(time.time()), "text": text, "concept": concept}
     _append(e)
-    dj.remember_heard(text)                          # one of the sentences his mind copies
+    if text:
+        dj.remember_heard(text)                      # one of the sentences his mind copies
     return e
 
 
@@ -174,7 +179,7 @@ def delete(rid):
         if e["id"] == rid and e.get("text"):
             dj.forget_heard(e["text"])           # and no longer one of the sentences his mind copies
     _append({"id": rid, "t": round(time.time()), "deleted": True})
-    for ext in (".wav", ".json"):
+    for ext in (".wav", ".json", ".masoud.wav"):        # .masoud.wav: your recording in his voice
         try:
             (CLIPS / f"{rid}{ext}").unlink()
         except OSError:
@@ -213,7 +218,7 @@ def study(mind, log=print):
         return False
     _studying.set()
     try:
-        es = entries()[:40]
+        es = [e for e in entries() if e.get("text")][:40]      # recordings kept without words teach his voice only
         if not es:
             return False
         lines = "\n".join(f"- ({e['concept']}) {e['text']}" if e.get("concept") else f"- {e['text']}" for e in reversed(es))

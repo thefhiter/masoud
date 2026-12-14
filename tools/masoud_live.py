@@ -60,6 +60,7 @@ import masoud_derja as dj  # noqa: E402
 import masoud_ear as me  # noqa: E402
 import masoud_pron as mp  # noqa: E402
 import masoud_teach as mt  # noqa: E402
+import masoud_learned_voice as mlv  # noqa: E402
 import numpy as np  # noqa: E402
 
 HOME = mh.HOME                 # MASOUD_HOME, else %LOCALAPPDATA%\masoud (masoud_home.py)
@@ -141,6 +142,7 @@ def speakable(text):
 AR_VOICE = ms.AR_VOICE                       # Arabic letters: the Tunisian voice (--ar-voice changes it)
 AR_PITCH = 1.0       # no robot pitch-up for Derja: Whisper misheard 12.5% of letters with it, 6.7% without
 FMT = "v2"           # the sound format his firmware plays (set when he is found: 16 kHz mu-law, or v1)
+LAB = None           # masoud_learned_voice.Lab: his voice learned from your recordings (Teach page)
 ARABIC = re.compile("[\u0600-\u06FF]")
 # How each mood sounds: the voice's own speed and pitch (it follows them: calm 110 Hz, happy 132 Hz
 # and 10% quicker, sad 96 Hz and 20% slower), then the loudness after his squash-loud processing
@@ -158,12 +160,23 @@ PROSODY = {                 # mood: (rate, pitch, gain, ffmpeg effect)
 }
 
 
-def voice_clip(text, voice, pitch, cache=True, mood="n", raw=False):
+def voice_clip(text, voice, pitch, cache=True, mood="n", raw=False, learned=None):
     """8 kHz u8 audio for text, said with the mood's feeling, from the cache or freshly rendered
     (and kept only with cache: his AI-written lines are said once, so they would just pile up).
-    Arabic letters go to the Tunisian voice, with the words you taught him respelled (raw: as
-    spelled, for a pronunciation lesson's tries)."""
+    Arabic letters: once he learned your way of talking from your voice (Teach page), his learned
+    voice says it (learned=True/False forces it on/off); otherwise, or if it fails or is too slow,
+    the Tunisian edge-tts voice, with the words you taught him respelled (raw: as spelled, for a
+    pronunciation lesson's tries)."""
     rate, ppitch, gain, fx = PROSODY.get(mood or "n", PROSODY["n"])
+    if learned and ARABIC.search(text) and not (LAB and LAB.installed()):
+        raise RuntimeError("his learned voice is not installed on this PC")
+    if ARABIC.search(text) and not raw and LAB and (LAB.on() if learned is None else learned):
+        try:
+            return learned_clip(text, mood, gain, fx, cache)
+        except Exception as e:           # still loading, too slow, stopped: never silent, Hedi says it
+            if learned:                  # asked for this voice by name (Teach page A/B): never pass Hedi off as it
+                raise
+            say_print(f"  (learned voice: {e}; Hedi says it)")
     if ARABIC.search(text):
         voice, pitch = AR_VOICE, AR_PITCH
         if not raw:
@@ -186,6 +199,25 @@ def voice_clip(text, voice, pitch, cache=True, mood="n", raw=False):
                 path.unlink(missing_ok=True)   # and never a cut-off clip in the cache
             except OSError:
                 pass
+    return data
+
+
+def learned_clip(text, mood, gain, fx, cache=True):
+    """His line in the voice he learned from you (no respelling: it says the words your way,
+    not the way the letters read), with the mood's loudness and effect."""
+    path = CACHE / f"{mlv.cache_key(text, mood, LAB.version(), FMT)}.u8"
+    if path.exists():
+        return path.read_bytes()
+    with tempfile.TemporaryDirectory() as tmp:
+        wav = Path(tmp) / "learned.wav"
+        LAB.speak(text, mood, wav)
+        data = ms.render(wav, 1.0, extra=fx, gain=gain, fmt=FMT)
+    if cache:
+        try:
+            CACHE.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(data)
+        except OSError:
+            path.unlink(missing_ok=True)
     return data
 
 
@@ -297,13 +329,14 @@ class Hub:
         waited too long (the voice service was stuck) is skipped: a reply to something you said a
         minute ago, out of the blue, only confuses."""
         while True:
-            mood, text, raw, asked = self.voice.get()
+            mood, text, raw, asked, *which = self.voice.get()     # which: [learned voice on/off] (Teach page test)
             self.quiet()
             if time.time() - asked > STALE_ANSWER:
                 say_print(f"  (too late to say it now, skipped: {text})")
                 continue
             try:
-                clip = voice_clip(text, self.args.voice, self.args.pitch, mood=mood, raw=raw)
+                clip = voice_clip(text, self.args.voice, self.args.pitch, mood=mood, raw=raw,
+                                  learned=which[0] if which else None)
             except Exception as e:                    # no internet for the voice, ffmpeg missing...
                 say_print(f"  (could not make his voice: {e})")
                 self.add("system", "He could not find his voice (internet?).", "system")
@@ -454,11 +487,21 @@ class ChatServer(BaseHTTPRequestHandler):
         if url.path in ("/teach", "/teach/"):
             return self.send(200, TEACH_PAGE.read_bytes(), "text/html; charset=utf-8")
         if url.path == "/api/teach":
-            return self.send(200, {**mt.view(), "port": self.hub.port})
+            return self.send(200, {**mt.view(), "port": self.hub.port, "voice": voice_view()})
         if url.path == "/api/teach/audio":
             data = mt.clip_bytes((parse_qs(url.query).get("id") or [""])[0])
             if data:
                 return self.send(200, data, "audio/wav")
+        if url.path == "/api/teach/echo":            # your recording, said back in his voice
+            rid = (parse_qs(url.query).get("id") or [""])[0]
+            if mt.ID.match(rid) and LAB and LAB.status().get("ready") and LAB.learned().get("clips"):
+                try:
+                    path = LAB.echo_file(rid)
+                except Exception as e:
+                    return self.send(503, {"error": str(e)})
+                if path:
+                    return self.send(200, wav_of(ms.render(path, 1.0, fmt=FMT)), "audio/wav")
+            return self.send(409, {"error": "he has not learned your voice yet"})
         self.send(404, {"error": "not found"})
 
     def do_POST(self):
@@ -522,17 +565,48 @@ class ChatServer(BaseHTTPRequestHandler):
             return self.send(200, got)
         if path == "/api/teach/save":
             e = mt.save(body.get("id"), body.get("text"), body.get("concept"))
-            hub.add("system", f"He learned how you say it: {e['text']}", "system")
-            threading.Thread(target=hub.learn, args=([e["text"]],), daemon=True).start()   # your words + meanings
-            if mt.due():
-                mt.study_later(hub.mind, say_print)    # and every few phrases, how you talk
-            return self.send(200, {**mt.view(), "saved": e})
+            if LAB and LAB.installed():
+                LAB.learn()                            # your voice: how you say things, your accent, your tune
+            if e["text"]:
+                hub.add("system", f"He learned how you say it: {e['text']}", "system")
+                threading.Thread(target=hub.learn, args=([e["text"]],), daemon=True).start()   # your words + meanings
+                if mt.due():
+                    mt.study_later(hub.mind, say_print)    # and every few phrases, how you talk
+            else:
+                hub.add("system", "He learned from your voice.", "system")
+            return self.send(200, {**mt.view(), "saved": e, "voice": voice_view()})
         if path == "/api/teach/discard":
             mt.discard(body.get("id"))
             return self.send(200, {"ok": True})
         if path == "/api/teach/delete":
             mt.delete(body.get("id"))
-            return self.send(200, mt.view())
+            if LAB and LAB.installed():
+                LAB.learn()                            # and he unlearns that recording
+            return self.send(200, {**mt.view(), "voice": voice_view()})
+        if path == "/api/teach/echo":                  # {"id"}: your recording in his voice, on the robot
+            rid = str(body.get("id", ""))
+            if not (mt.ID.match(rid) and LAB and LAB.status().get("ready") and LAB.learned().get("clips")):
+                raise ValueError("he has not learned your voice yet")
+            if not hub.port:
+                raise ValueError("Masoud is unplugged")
+            src = LAB.echo_file(rid)
+            if not src:
+                raise ValueError("that recording is gone")
+            hub.todo.put(("speak", "", "[your recording, in his voice]", ms.render(src, 1.0, fmt=FMT)))
+            return self.send(200, {"where": "robot"})
+        if path == "/api/teach/voice":                 # {"voice": "learned" | "hedi", "timbre": "masoud" | "owner"}
+            v = body.get("voice") if body.get("voice") in ("learned", "hedi") else None
+            t = body.get("timbre") if body.get("timbre") in ("masoud", "owner") else None
+            changed = t and t != mlv.settings().get("timbre", "masoud")
+            mlv.set_settings(voice=v, timbre=t)
+            if LAB and LAB.installed():
+                if v == "learned":
+                    LAB.start()
+                if changed:
+                    LAB.learn()                        # his timbre comes from another voice now
+            hub.add("system", {"learned": "He talks the way you taught him by voice.",
+                               "hedi": "He talks with the Tunisian Hedi voice."}.get(v, "His voice changed."), "system")
+            return self.send(200, voice_view())
         if path == "/api/teach/study":
             mt.study_later(hub.mind, say_print)
             time.sleep(0.05)
@@ -547,14 +621,26 @@ class ChatServer(BaseHTTPRequestHandler):
             mood = str(body.get("mood") or "n")[:1]
             mood = mood if mood in MOOD_KEYS else "n"
             raw = bool(body.get("raw"))
+            learned = {"learned": True, "hedi": False}.get(body.get("voice"))   # which voice (default: his setting)
             if not text:
                 raise ValueError("nothing to say")
             if body.get("where") == "robot" and hub.port:
-                hub.voice.put((mood, text, raw, time.time()))
+                hub.voice.put((mood, text, raw, time.time(), learned))
                 return self.send(200, {"where": "robot"})
-            clip = voice_clip(text, hub.args.voice, hub.args.pitch, mood=mood, raw=raw)
+            clip = voice_clip(text, hub.args.voice, hub.args.pitch, mood=mood, raw=raw, learned=learned)
             return self.send(200, wav_of(clip), "audio/wav")
         self.send(404, {"error": "not found"})
+
+
+def voice_view():
+    """His learned voice, for the Teach page."""
+    s = mlv.settings()
+    installed = bool(LAB and LAB.installed())
+    st = LAB.status() if installed else {}
+    return {"installed": installed, "ready": bool(st.get("ready")), "error": st.get("error") or (LAB.blocked if LAB else None),
+            "starting": installed and not st.get("ready") and LAB.alive(),
+            "learning": bool(LAB and LAB.learning), "learned": st.get("learned") or {},
+            "voice": s.get("voice", "learned"), "timbre": s.get("timbre", "masoud")}
 
 
 def wav_of(clip):
@@ -722,6 +808,11 @@ def live(args):
     threading.Thread(target=mind.warm, daemon=True).start()
     hub.chatty = bool(args.chatty or mind.cfg.get("chatty", False))
     hub.teacher = mp.Teacher(mind, say_print)
+    global LAB
+    LAB = mlv.Lab(say_print)
+    if LAB.installed() and mlv.settings().get("voice", "learned") == "learned":
+        LAB.start()                      # his voice learned from your recordings (masoud_voicelab): ~1.5 GB of RAM,
+        LAB.learn()                      # so only when it is switched on; then your recordings since last time
     ear_mode = args.ear or mind.cfg.get("ear", "name")
     if ear_mode != "off":
         lang = {"tn": "ar", "ar": "ar", "en": "en", "fr": "fr"}.get(mind.language())   # auto: Whisper finds it

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Teach Masoud</title>
-<meta name="description" content="Talk to Masoud in your Derja: he keeps how you say things, works out how you talk, and says words like you.">
+<meta name="description" content="Talk to Masoud in your Derja: he learns from your voice how you say things (your accent, rhythm and tune) and talks like you.">
 <link rel="icon" href="/brand/masoud-app-icon-night.svg" type="image/svg+xml">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -198,6 +198,25 @@ textarea:focus { border-color: var(--cyan); outline: none; box-shadow: 0 0 0 3px
 .word button:hover { color: var(--harissa); background: var(--glass); }
 .word button svg.i { width: 15px; height: 15px; }
 
+/* ---------- his voice, learned from yours ---------- */
+.v-status { display: flex; align-items: flex-start; gap: 10px; margin: 0 0 14px; font-size: 14.5px; line-height: 1.5; color: var(--text); }
+.v-status .dot { width: 10px; height: 10px; margin-top: 6px; border-radius: 50%; background: var(--steel); flex: none; }
+.v-status.ok .dot { background: var(--ok); box-shadow: 0 0 10px var(--ok); }
+.v-status.wait .dot { background: var(--yellow); animation: pulse 1.2s ease-in-out infinite; }
+.v-status.bad .dot { background: var(--harissa); }
+@keyframes pulse { 50% { opacity: .35; } }
+.v-why { margin: 0 0 18px; color: var(--soft); font-size: 14.5px; max-width: 62ch; }
+.v-why b { color: var(--text); font-weight: 600; }
+.v-controls { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 10px 14px; align-items: center; justify-items: start; margin-bottom: 18px; }
+.ab { display: flex; flex-direction: column; gap: 10px; padding: 16px; border-radius: 16px; background: rgba(0,0,0,.22); border: 1px solid var(--hair); }
+.ab input { width: 100%; min-height: 48px; padding: 0 14px; border-radius: 12px; border: 1px solid var(--hair-2); background: rgba(0,0,0,.35); font: 500 18px/1.4 var(--body); transition: border-color 160ms; }
+.ab input:focus { border-color: var(--cyan); outline: none; box-shadow: 0 0 0 3px rgba(0, 215, 255, .18); }
+.btn.accent { border-color: rgba(0, 215, 255, .55); color: var(--cyan); }
+.btn.accent:hover:not(:disabled) { background: rgba(0, 215, 255, .1); border-color: var(--cyan); }
+.took { margin: 0; min-height: 1.5em; font-size: 13px; color: var(--mute); font-variant-numeric: tabular-nums; }
+.phrases .said.none { font: 500 13.5px/1.4 var(--display); color: var(--mute); direction: ltr; text-align: left; }
+@media (max-width: 560px) { .v-controls { grid-template-columns: minmax(0, 1fr); } }
+
 .toast { position: fixed; left: 50%; bottom: 24px; z-index: 30; transform: translate(-50%, 20px); opacity: 0; pointer-events: none; max-width: min(560px, calc(100vw - 32px));
   padding: 12px 18px; border-radius: 14px; background: #161D2E; border: 1px solid var(--hair-2); box-shadow: 0 20px 50px -20px #000; font-size: 14.5px; transition: opacity 200ms, transform 200ms var(--ease); }
 .toast.show { opacity: 1; transform: translate(-50%, 0); }
@@ -252,7 +271,7 @@ footer { position: relative; z-index: 1; text-align: center; color: var(--mute);
       <p class="eyebrow"><span id="sit-eyebrow">Say it your way</span><b id="sit-count"></b></p>
       <h1 id="sit-title">…</h1>
       <p class="taught" id="sit-taught" aria-live="polite"></p>
-      <p class="help" id="sit-help">Say it the way you would with a friend, in your Derja. Masoud keeps your words and says it like you from now on.</p>
+      <p class="help" id="sit-help">Say it the way you would with a friend, in your Derja. Masoud learns from your voice how you say it, and talks like you from now on.</p>
     </div>
     <div class="row">
       <button class="btn" type="button" id="next"><svg class="i"><use href="#i-shuffle"/></svg>Another one</button>
@@ -277,9 +296,9 @@ footer { position: relative; z-index: 1; text-align: center; color: var(--mute);
 
     <div class="result" id="result">
       <div class="field">
-        <label for="heard">He heard</label>
-        <textarea id="heard" dir="rtl" lang="ar" maxlength="200" spellcheck="false"></textarea>
-        <small>Fix any word he got wrong first: he learns exactly what is written here.</small>
+        <label for="heard">Your words <span style="color:var(--mute);font-weight:500">(optional)</span></label>
+        <textarea id="heard" dir="rtl" lang="ar" maxlength="200" spellcheck="false" aria-describedby="heard-help"></textarea>
+        <small id="heard-help">Only a label. He learns how you talk from your voice itself, not from these letters. Fix the words or leave them empty: with words, his mind also knows when to say your phrase.</small>
       </div>
       <div class="field">
         <label id="chips-label">Tap a word to hear how he says it, or to make him say it like you</label>
@@ -297,6 +316,7 @@ footer { position: relative; z-index: 1; text-align: center; color: var(--mute);
       </div>
       <div class="row">
         <button class="btn" type="button" id="play-mine"><svg class="i"><use href="#i-play"/></svg>Play mine</button>
+        <button class="btn accent" type="button" id="echo-draft" hidden><svg class="i"><use href="#i-bot"/></svg><span class="spin"></span>Him, like you</button>
         <button class="btn" type="button" id="hear-him"><svg class="i"><use href="#i-bot"/></svg><span class="spin"></span>Hear him say it</button>
         <button class="btn ghost danger" type="button" id="discard">Discard</button>
         <button class="btn primary" type="button" id="save" style="margin-left:auto"><svg class="i"><use href="#i-check"/></svg><span class="spin"></span>Teach him</button>
@@ -305,6 +325,33 @@ footer { position: relative; z-index: 1; text-align: center; color: var(--mute);
   </section>
 
   <div class="learned">
+    <section class="card" aria-labelledby="voice-title">
+      <div class="sec-head"><h2 id="voice-title">His voice, learned from yours</h2></div>
+      <p class="v-status" id="v-status" role="status" aria-live="polite"><span class="dot" aria-hidden="true"></span><span id="v-status-text">Checking his voice…</span></p>
+      <p class="v-why">He listens to <b>how</b> you say things: your accent, your rhythm, the way your voice goes up and down. He gets it straight from your recordings, not from the letters. Each situation teaches a mood too: record “Celebrate good news” and his happy voice sounds like yours.</p>
+      <div class="v-controls">
+        <span class="seg-label" id="v-voice-label">He talks</span>
+        <div class="seg" role="radiogroup" aria-labelledby="v-voice-label">
+          <label><input type="radio" name="vvoice" value="learned"><span>Like you</span></label>
+          <label><input type="radio" name="vvoice" value="hedi"><span>Like Hedi</span></label>
+        </div>
+        <span class="seg-label" id="v-timbre-label">He sounds like</span>
+        <div class="seg" role="radiogroup" aria-labelledby="v-timbre-label">
+          <label><input type="radio" name="vtimbre" value="masoud"><span>Masoud</span></label>
+          <label><input type="radio" name="vtimbre" value="owner"><span>You</span></label>
+        </div>
+      </div>
+      <div class="ab">
+        <label class="seg-label" for="v-text">Compare them on one sentence</label>
+        <input id="v-text" dir="rtl" lang="ar" maxlength="160" value="شبيك يا خويا؟ قولّي شنوّة في بالك، نسمعك.">
+        <div class="row">
+          <button class="btn accent" type="button" id="v-learned"><svg class="i"><use href="#i-play"/></svg><span class="spin"></span>Learned from you</button>
+          <button class="btn" type="button" id="v-hedi"><svg class="i"><use href="#i-play"/></svg><span class="spin"></span>Hedi</button>
+        </div>
+        <p class="took" id="v-took" aria-live="polite"></p>
+      </div>
+    </section>
+
     <section class="card" aria-labelledby="style-title">
       <div class="sec-head">
         <h2 id="style-title">How you talk</h2>
@@ -399,21 +446,37 @@ footer { position: relative; z-index: 1; text-align: center; color: var(--mute);
   document.querySelectorAll('input[name="where"]').forEach((r) => r.addEventListener("change", () => store("teach.where", r.value)));
 
   let player = null;
-  async function sayIt(text, raw, btn) {
-    if (!text.trim()) return;
+  async function play(r) {
+    const blob = await r.blob();
+    if (player) player.pause();
+    player = new Audio(URL.createObjectURL(blob));
+    await player.play();
+  }
+  async function sayIt(text, raw, btn, voice) {        // voice: "learned" | "hedi" | undefined (his setting)
+    if (!text.trim()) return false;
     if (btn) busy(btn, true);
     try {
       const w = where();
-      const r = await api("/api/voice", { text, raw: !!raw, where: w }, true);
-      if (w === "robot") { toast("He's saying it on the robot."); return; }
-      const blob = await r.blob();
-      if (player) player.pause();
-      player = new Audio(URL.createObjectURL(blob));
-      await player.play();
+      const r = await api("/api/voice", { text, raw: !!raw, where: w, voice }, true);
+      if (w === "robot") { toast("He's saying it on the robot."); return true; }
+      await play(r);
+      return true;
     } catch (e) {
       toast("He couldn't say it: " + e.message + ". Is the internet on?", true);
+      return false;
     } finally { if (btn) busy(btn, false); }
   }
+  async function playEcho(id, btn) {                   // your recording, in his voice: exactly the way you said it
+    busy(btn, true);
+    try {
+      if (where() === "robot") { await api("/api/teach/echo", { id, where: "robot" }); toast("He's saying it on the robot, the way you said it."); return; }
+      const r = await fetch("/api/teach/echo?id=" + encodeURIComponent(id));
+      if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || ("HTTP " + r.status));
+      await play(r);
+    } catch (e) { toast("He couldn't say it back: " + e.message, true); }
+    finally { busy(btn, false); }
+  }
+  function voiceLearned() { const v = view.voice || {}; return !!(v.ready && (v.learned || {}).clips); }
   function playMine(id) {
     if (player) player.pause();
     player = new Audio("/api/teach/audio?id=" + encodeURIComponent(id));
@@ -435,15 +498,16 @@ footer { position: relative; z-index: 1; text-align: center; color: var(--mute);
       h.textContent = "Talk about anything"; h.classList.add("free");
       $("sit-eyebrow").textContent = "Free talk";
       $("sit-taught").textContent = "";
-      $("sit-help").textContent = "Your day, a story, a joke: talk like you talk at home. He learns your words and how you put things.";
+      $("sit-help").textContent = "Your day, a story, a joke: talk like you talk at home. He learns how you talk from your voice: your accent, your rhythm, your tune.";
       $("next").disabled = true;
     } else {
       h.textContent = concept || "…"; h.classList.remove("free");
       $("sit-eyebrow").textContent = "Say it your way";
       const had = taughtFor(concept);
-      if (had) bidiInto($("sit-taught"), "You taught this: “" + had.text + "”. Say it again to replace it.");
+      if (had && had.text) bidiInto($("sit-taught"), "You taught this: “" + had.text + "”. Say it again to replace it.");
+      else if (had) $("sit-taught").textContent = "You taught this by voice. Say it again to replace it.";
       else $("sit-taught").textContent = "";
-      $("sit-help").textContent = "Say it the way you would with a friend, in your Derja. Masoud keeps your words and says it like you from now on.";
+      $("sit-help").textContent = "Say it the way you would with a friend, in your Derja. Masoud learns from your voice how you say it, and talks like you from now on.";
       $("next").disabled = false;
     }
     $("sit-count").textContent = (view.concepts || []).length ? done + " / " + view.concepts.length + " taught" : "";
@@ -524,7 +588,8 @@ footer { position: relative; z-index: 1; text-align: center; color: var(--mute);
       $("heard").value = got.text || "";
       renderChips();
       $("result").classList.add("show");
-      setState(got.text ? "Check what he heard" : "He couldn't make it out: type it, or try again");
+      $("echo-draft").hidden = !voiceLearned();
+      setState(got.text ? "Keep it to teach him" : "Keep it: your voice is what he learns from");
       $("heard").focus();
     } catch (e) {
       const why = e.message === "silent" ? "He heard nothing. Is the right microphone on?" : e.message === "too short" ? "Too short. Say a bit more." : "Couldn't write it down: " + e.message;
@@ -607,6 +672,7 @@ footer { position: relative; z-index: 1; text-align: center; color: var(--mute);
   // ---------- keep it ----------
   $("play-mine").addEventListener("click", () => rec && playMine(rec.id));
   $("hear-him").addEventListener("click", () => sayIt($("heard").value, false, $("hear-him")));
+  $("echo-draft").addEventListener("click", () => rec && playEcho(rec.id, $("echo-draft")));
   $("discard").addEventListener("click", () => {
     if (rec) api("/api/teach/discard", { id: rec.id }).catch(() => {});
     rec = null; $("result").classList.remove("show"); closeWord(); setState("Press and talk"); $("mic").focus();
@@ -614,13 +680,14 @@ footer { position: relative; z-index: 1; text-align: center; color: var(--mute);
   $("save").addEventListener("click", async () => {
     const text = $("heard").value.trim();
     if (!rec) return;
-    if (!/[؀-ۿ]/.test(text)) { toast("Write what you said in Arabic letters first.", true); $("heard").focus(); return; }
+    if (text && !/[؀-ۿ]/.test(text)) { toast("Write the words in Arabic letters, or leave them empty.", true); $("heard").focus(); return; }
     const btn = $("save"); busy(btn, true);
     try {
       const got = await api("/api/teach/save", { id: rec.id, text, concept: free ? "" : concept });
       take(got);
       rec = null; $("result").classList.remove("show"); closeWord();
-      toast(free ? "Kept. He learns your words from it." : "Kept. When he means “" + concept + "”, he says it your way.");
+      const v = got.voice || {};
+      toast(!v.installed ? "Kept." : free ? "Kept. He's listening to how you talk." : "Kept. He's listening to how you say “" + concept + "”.");
       setState("Press and talk");
       if (!free) pickConcept(concept);
       if (got.studying) watchStudy();
@@ -634,7 +701,8 @@ footer { position: relative; z-index: 1; text-align: center; color: var(--mute);
   function take(v) {
     view = Object.assign(view, v);
     syncWhere();
-    const sig = JSON.stringify([view.entries.map((e) => e.id + e.t), view.style, view.studying, view.words.map((w) => w.word + w.count)]);
+    renderVoice();
+    const sig = JSON.stringify([view.entries.map((e) => e.id + e.t), view.style, view.studying, view.words.map((w) => w.word + w.count), voiceLearned()]);
     if (sig === shown) return;                       // nothing new: keep the lists (and your keyboard focus) as they are
     shown = sig;
     renderStyle(); renderPhrases(); renderWords(); showSituation();
@@ -657,13 +725,18 @@ footer { position: relative; z-index: 1; text-align: center; color: var(--mute);
     for (const e of view.entries) {
       const li = el("li");
       li.appendChild(el("span", "what", e.concept || "Free talk"));
-      const said = el("span", "said", e.text); said.lang = "ar"; li.appendChild(said);
+      const said = e.text ? el("span", "said", e.text) : el("span", "said none", "Your voice only, no words");
+      if (e.text) said.lang = "ar";
+      li.appendChild(said);
       const acts = el("div", "acts");
       const mine = el("button", "btn icon"); mine.type = "button"; mine.appendChild(svgUse("i-play")); mine.setAttribute("aria-label", "Play your recording"); mine.title = "Play your recording";
       mine.addEventListener("click", () => playMine(e.id));
-      const his = el("button", "btn icon"); his.type = "button"; his.appendChild(svgUse("i-bot")); his.setAttribute("aria-label", "Hear him say it"); his.title = "Hear him say it";
+      const echo = voiceLearned();                     // his voice saying your recording, the way you said it
+      const label = echo ? "Hear him say it the way you did" : "Hear him say it (Hedi's voice)";
+      const his = el("button", "btn icon" + (echo ? " accent" : "")); his.type = "button"; his.appendChild(svgUse("i-bot")); his.setAttribute("aria-label", label); his.title = label;
       const spin = el("span", "spin"); his.appendChild(spin);
-      his.addEventListener("click", () => sayIt(e.text, false, his));
+      his.disabled = !echo && !e.text;
+      his.addEventListener("click", () => (echo ? playEcho(e.id, his) : sayIt(e.text, false, his)));
       const del = el("button", "btn icon danger"); del.type = "button"; del.appendChild(svgUse("i-trash")); del.setAttribute("aria-label", "Delete this phrase"); del.title = "Delete";
       let armed = 0;
       del.addEventListener("click", async () => {
@@ -704,6 +777,48 @@ footer { position: relative; z-index: 1; text-align: center; color: var(--mute);
   $("study").addEventListener("click", async () => {
     try { await api("/api/teach/study", {}); view.studying = true; renderStyle(); watchStudy(); } catch (e) { toast(e.message, true); }
   });
+
+  // ---------- his voice, learned from yours ----------
+  const MOODS = { n: "everyday", h: "happy", s: "sad", a: "annoyed", u: "surprised", z: "sleepy", l: "loving", "?": "puzzled", d: "dizzy" };
+  function renderVoice() {
+    const v = view.voice || {}, L = v.learned || {};
+    let cls = "wait", msg;
+    if (!v.installed) { cls = "bad"; msg = "His voice lab isn't installed on this PC, so he talks with Hedi. The one-time setup is at the top of tools/masoud_voicelab.py."; }
+    else if (v.voice === "hedi" && !v.ready) { cls = ""; msg = "Switched off: Hedi talks. Choose “Like you” to wake up his learned voice (it needs about 2 GB of free memory)."; }
+    else if (v.error) { cls = "bad"; msg = "His learned voice can't start: " + v.error; }
+    else if (!v.ready) msg = "Waking up his learned voice… (a minute or two)";
+    else if (v.learning) msg = "Listening to your recordings…";
+    else if (L.clips) {
+      cls = "ok";
+      const moods = (L.taught_moods || []).map((k) => MOODS[k] || k).join(", ");
+      msg = "Learned from " + L.clips + " recording" + (L.clips === 1 ? "" : "s") + " (" + Math.round(L.seconds) + " s of your voice)" +
+            (moods ? " · moods: " + moods : "") + (v.voice === "hedi" ? " · switched off: Hedi talks" : "");
+    } else msg = "Ready. Record something on the left: he learns from your voice.";
+    const st = $("v-status");
+    st.className = "v-status " + cls;
+    if ($("v-status-text").textContent !== msg) $("v-status-text").textContent = msg;
+    document.querySelectorAll('input[name="vvoice"]').forEach((r) => { r.checked = r.value === (v.voice || "learned"); r.disabled = !v.installed; });
+    document.querySelectorAll('input[name="vtimbre"]').forEach((r) => { r.checked = r.value === (v.timbre || "masoud"); r.disabled = !v.installed; });
+    if (!$("v-learned").classList.contains("busy")) $("v-learned").disabled = !voiceLearned();
+  }
+  async function setVoice(body) {
+    try { view.voice = await api("/api/teach/voice", body); renderVoice(); renderPhrases(); toast(body.timbre ? "He's relearning with that voice…" : body.voice === "hedi" ? "Hedi talks now." : "He talks like you now."); }
+    catch (e) { toast("Couldn't change it: " + e.message, true); renderVoice(); }
+  }
+  document.querySelectorAll('input[name="vvoice"]').forEach((r) => r.addEventListener("change", () => setVoice({ voice: r.value })));
+  document.querySelectorAll('input[name="vtimbre"]').forEach((r) => r.addEventListener("change", () => setVoice({ timbre: r.value })));
+  async function compare(voice, btn) {               // A/B on one sentence, with the time it took (his CPU is slow)
+    const text = $("v-text").value.trim();
+    if (!text) { $("v-text").focus(); return; }
+    const t0 = performance.now(), took = $("v-took");
+    const tick = setInterval(() => { took.textContent = "Making his voice… " + Math.round((performance.now() - t0) / 1000) + " s"; }, 500);
+    const ok = await sayIt(text, false, btn, voice);
+    clearInterval(tick);
+    took.textContent = ok ? (voice === "learned" ? "Learned from you" : "Hedi") + ": ready in " + ((performance.now() - t0) / 1000).toFixed(1) + " s" + (where() === "robot" ? " (playing on the robot)" : "") : "";
+    renderVoice();
+  }
+  $("v-learned").addEventListener("click", () => compare("learned", $("v-learned")));
+  $("v-hedi").addEventListener("click", () => compare("hedi", $("v-hedi")));
 
   // ---------- start ----------
   async function refresh(first) {
