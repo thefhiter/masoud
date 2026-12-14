@@ -51,6 +51,8 @@ JARVIS_PY = Path.home() / "Projects" / "jarvis" / ".venv" / "Scripts" / "python.
 MODELS = Path("D:/masoud/models") if Path("D:/").exists() else None
 NAME = re.compile(r"مسعود|مسعوود|مصعود|سعود|masoud|massoud|messaoud|mas3oud|masood", re.I)
 WINDOW = 45                                # seconds he keeps listening after an exchange
+LOCAL_TIMEOUT = 120                        # seconds this PC gets to write one sentence down
+LOCAL_REST = 900                           # after a timeout this PC is too busy: not tried again for 15 min
 # What Whisper writes when it hears silence or music (seen in Arabic and Latin).
 JUNK = re.compile(r"ترجمة|اشتركوا|اشترك في|شكرا للمشاهدة|شكراً للمشاهدة|شكرا على المشاهدة|نانسي قنقر|"
                   r"موسيقى|thank you for watching|thanks for watching|sous-titr|amara\.org|subscribe", re.I)
@@ -133,9 +135,18 @@ def wav_bytes(pcm):
     return buf.getvalue()
 
 
+class RateLimited(Exception):
+    """Groq's free transcriptions are used up (2026-12-14: 100 a day per model, rolling)."""
+    def __init__(self, wait):
+        super().__init__(f"Groq's free transcriptions are used up for now (back in about {max(1, wait // 60)} min)")
+        self.wait = wait
+
+
 def groq_transcribe(wav, key, prompt, language):
-    """-> (text, [{"word", "start", "end"}]) from Groq's Whisper."""
+    """-> (text, [{"word", "start", "end"}]) from Groq's Whisper. Each model has its own daily
+    limit, so a used-up one hands over to the other; both used up -> RateLimited(seconds to wait)."""
     boundary = uuid.uuid4().hex
+    waits = []
     for model in ("whisper-large-v3-turbo", "whisper-large-v3"):
         fields = [("model", model), ("response_format", "verbose_json"), ("temperature", "0"), ("prompt", prompt),
                   ("timestamp_granularities[]", "word"), ("timestamp_granularities[]", "segment")]
@@ -155,7 +166,15 @@ def groq_transcribe(wav, key, prompt, language):
         except urllib.error.HTTPError as e:
             if e.code in (400, 404) and model != "whisper-large-v3":
                 continue                         # that model is gone: the other one
+            if e.code == 429:
+                try:
+                    waits.append(int(float(e.headers.get("retry-after") or 60)))
+                except ValueError:
+                    waits.append(60)
+                continue                         # this model's limit is used up: the other one
             raise
+    if waits:
+        raise RateLimited(min(waits))
     return "", []
 
 
@@ -167,7 +186,7 @@ def local_transcribe(wav, prompt, language):
     try:
         py = JARVIS_PY if JARVIS_PY.exists() else Path(sys.executable)
         r = subprocess.run([str(py), __file__, "--transcribe", path, "--prompt", prompt, "--language", language or ""],
-                           capture_output=True, text=True, encoding="utf-8", timeout=120,
+                           capture_output=True, text=True, encoding="utf-8", timeout=LOCAL_TIMEOUT,
                            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         return r.stdout.strip().splitlines()[-1] if r.stdout.strip() else ""
     finally:
@@ -196,6 +215,8 @@ class Ear:
         self.on_heard, self.busy, self.key = on_heard, busy, groq_key
         self.language, self.mode, self.prefer = language, mode, mic
         self.last_exchange = 0.0
+        self.groq_wait_until = 0.0     # Groq's free transcriptions used up: not asked again before this
+        self.local_off_until = 0.0     # this PC was too slow to write one down: not asked again before this
         self.device, self.mic_name, self.hearing, self.writing = None, "", False, False
         self.jobs = []
         self.cv = threading.Condition()
@@ -298,16 +319,25 @@ class Ear:
         """-> (text, word times or None); ("", None) for nothing worth answering."""
         wav = wav_bytes(pcm)
         prompt = dj.asr_prompt()
-        words = None
-        try:
-            if self.key:
+        text, words = None, None
+        if self.key and time.time() >= self.groq_wait_until:
+            try:
                 text, words = groq_transcribe(wav, self.key, prompt, self.language)
-            else:
-                text = local_transcribe(wav, prompt, self.language)
-        except Exception as e:
-            log(f"ear: Groq could not write it down ({e}); trying this PC")
+            except RateLimited as e:                 # said once; no asking again until it frees up
+                self.groq_wait_until = time.time() + max(30, e.wait)
+                log(f"ear: {e}; until then only this PC can write down what you say")
+            except Exception as e:
+                log(f"ear: Groq could not write it down ({e}); trying this PC")
+        if text is None:
+            if time.time() < self.local_off_until:
+                return "", None                      # nothing can write it down just now (said above)
             try:
                 text = local_transcribe(wav, prompt, self.language)
+            except subprocess.TimeoutExpired:        # a busy PC: each try would burn LOCAL_TIMEOUT s of CPU
+                self.local_off_until = time.time() + LOCAL_REST
+                log(f"ear: this PC is too busy to write it down (over {LOCAL_TIMEOUT} s); "
+                    f"not trying it again for {LOCAL_REST // 60} min")
+                return "", None
             except Exception as e2:
                 log(f"ear: could not write it down: {e2}")
                 return "", None

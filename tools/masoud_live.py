@@ -818,7 +818,7 @@ def live(args):
     ear_mode = args.ear or mind.cfg.get("ear", "name")
     if ear_mode != "off":
         lang = {"tn": "ar", "ar": "ar", "en": "en", "fr": "fr"}.get(mind.language())   # auto: Whisper finds it
-        hub.ear = me.Ear(hub.heard, lambda: hub.speaking or time.time() < hub.teaching_until,
+        hub.ear = me.Ear(hub.heard, lambda: hub.speaking or not hub.port or time.time() < hub.teaching_until,   # unplugged: he can't answer, so no transcriptions are spent
                          mind.key("groq_key", "GROQ_API_KEY"), lang, ear_mode, args.mic)
         hub.ear.start()
     serve_chat(hub)
